@@ -1,7 +1,8 @@
 name: CI
 
-# Every push builds and checks the macOS and Windows packages. A pushed tag v<version> (the version in
-# CMakeLists.txt) also publishes them as a GitHub release.
+# Every push builds and checks the macOS, Windows and Linux packages, each with THIRD-PARTY.txt (the bundled
+# libraries, their licenses and sources). A pushed tag v<version> (the version in CMakeLists.txt) also publishes
+# them as a GitHub release.
 on:
   push:
   pull_request:
@@ -33,7 +34,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: TPlayer-macos-arm64
-          path: build/dist/TPlayer-*-macos-*.zip
+          path: |
+            build/dist/TPlayer-*-macos-*.zip
+            build/dist/TPlayer-*-macos-*-THIRD-PARTY.txt
           if-no-files-found: error
 
   windows:
@@ -53,7 +56,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: TPlayer-windows-x64
-          path: build-windows/TPlayer-*-windows-x64.zip
+          path: |
+            build-windows/TPlayer-*-windows-x64.zip
+            build-windows/TPlayer-*-windows-x64-THIRD-PARTY.txt
           if-no-files-found: error
 
   # The cross-built package on real Windows: its ffmpeg.exe and tplayer-verify.exe with the bundled DLLs.
@@ -77,9 +82,60 @@ jobs:
           scripts/ci-verify.sh package/TPlayer-windows-x64/ffmpeg.exe package/TPlayer-windows-x64/tplayer-verify.exe \
             "$RUNNER_TEMP/videos"
 
+  linux:
+    # An AppImage from Ubuntu 24.04's packages: runs where glibc is 2.39 or newer.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config \
+            libwxgtk3.2-dev libwxgtk-gl3.2-dev libgtk-3-dev libgl-dev \
+            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev \
+            libass-dev zlib1g-dev libasound2-dev libpulse-dev ffmpeg \
+            libglib2.0-bin librsvg2-common shared-mime-info desktop-file-utils file \
+            xvfb xauth libgl1-mesa-dri
+
+      # Release build, AppImage with linuxdeploy (TPlayer, the ffmpeg tool and their libraries).
+      - name: Build and package
+        run: scripts/build-appimage.sh build
+
+      # The AppImage's ffmpeg makes the test videos; then the AppImage itself under Xvfb opens one, steps two
+      # frames, captures the video and quits.
+      - name: Check
+        run: |
+          cmake --build build --target tplayer-verify
+          (cd build && ./TPlayer-*-linux-*.AppImage --appimage-extract > /dev/null)
+          scripts/ci-verify.sh build/squashfs-root/usr/bin/ffmpeg build/tplayer-verify "$RUNNER_TEMP/videos"
+          out="$RUNNER_TEMP/smoke"
+          mkdir -p "$out"
+          printf 'indexed\nkey .\nkey .\nwait 0.5\nstate %s/state.txt\nshot %s/shot.png\nquit\n' "$out" "$out" > "$out/script.txt"
+          APPIMAGE_EXTRACT_AND_RUN=1 timeout 120 xvfb-run -a -s "-screen 0 1920x1200x24" \
+            build/TPlayer-*-linux-*.AppImage --test --script "$out/script.txt" "$RUNNER_TEMP/videos/h264_b3.mp4"
+          cat "$out/state.txt"
+          grep -q "displayed [0-9]" "$out/state.txt"
+          test -s "$out/shot.png"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-linux
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TPlayer-linux-x86_64
+          path: |
+            build/TPlayer-*-linux-*.AppImage
+            build/TPlayer-*-linux-*-THIRD-PARTY.txt
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [macos, windows, windows-check]
+    needs: [macos, windows, windows-check, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -96,6 +152,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          pattern: TPlayer-*
           path: packages
           merge-multiple: true
 

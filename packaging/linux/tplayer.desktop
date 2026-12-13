@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=TPlayer
+GenericName=Video Player
+Comment=Frame-accurate video player for frame-by-frame analysis
+Comment[ko]=프레임 단위 분석용 비디오 플레이어
+Exec=TPlayer %F
+Icon=tplayer
+Terminal=false
+Categories=AudioVideo;Video;Player;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mpeg;video/mp2t;video/x-flv;video/ogg;video/3gpp;video/x-ms-wmv;

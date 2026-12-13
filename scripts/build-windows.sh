@@ -1,7 +1,8 @@
 #!/bin/bash
 # Cross-builds TPlayer for Windows x64 and packages a portable folder + zip:
 #   llvm-mingw (clang, libc++, UCRT) against MSYS2 CLANG64 binary packages (wxWidgets, FFmpeg, libass).
-#   Output: TPlayer-windows-x64/ and TPlayer-<version>-windows-x64.zip of it.
+#   Output: TPlayer-windows-x64/ and TPlayer-<version>-windows-x64.zip of it, with THIRD-PARTY.txt (the bundled MSYS2
+#   packages, their licenses and sources) in it and next to the zip.
 #
 #   scripts/build-windows.sh            on macOS or Linux: downloads the toolchain and packages into
 #                                       build-windows/cross on first use, output in build-windows/
@@ -28,14 +29,17 @@ else
             | tar -xJ -C "$CROSS"
         mv "$CROSS"/llvm-mingw-$LLVM_MINGW-ucrt-$host "$CROSS/llvm-mingw"
     fi
-    if [[ ! -f "$CROSS/msys2/packages.txt" ]]; then
+    if [[ ! -f "$CROSS/msys2/manifest.json" ]]; then
         echo "Downloading MSYS2 packages..."
-        mkdir -p "$CROSS/msys2"
+        rm -rf "$CROSS/msys2" && mkdir -p "$CROSS/msys2"
         python3 "$SRC/scripts/msys2-fetch.py" https://repo.msys2.org/mingw/clang64 "$CROSS/msys2" \
             mingw-w64-clang-x86_64-wxwidgets3.3-msw mingw-w64-clang-x86_64-ffmpeg mingw-w64-clang-x86_64-libass \
             mingw-w64-clang-x86_64-zlib mingw-w64-clang-x86_64-curl-winssl > "$CROSS/msys2/packages.txt.tmp"
         mv "$CROSS/msys2/packages.txt.tmp" "$CROSS/msys2/packages.txt"
     fi
+fi
+if [[ ! -f "$CROSS/msys2/manifest.json" ]]; then
+    echo "error: $CROSS/msys2/manifest.json missing (rebuild the docker image)" >&2; exit 1
 fi
 export PATH="$CROSS/llvm-mingw/bin:$PATH"
 B="$OUT/build-win"
@@ -71,6 +75,9 @@ missing=$(for f in $(find "$PKG" -iname '*.exe' -o -iname '*.dll'); do llvm-objd
     done)
 if [[ -n "$missing" ]]; then echo "error: DLLs not packaged: $missing"; exit 1; fi
 cp "$SRC/LICENSE" "$PKG/LICENSE.txt"
+(cd "$PKG" && ls | grep -iE '\.(dll|exe)$' | grep -viE '^(TPlayer|tplayer-verify)\.exe$') \
+    | python3 "$SRC/scripts/third-party.py" msys2 "$PKG/THIRD-PARTY.txt" "$VERSION" "$CROSS/msys2"
+cp "$PKG/THIRD-PARTY.txt" "$OUT/TPlayer-$VERSION-windows-x64-THIRD-PARTY.txt"
 cat > "$PKG/README.txt" <<TXT
 TPlayer for Windows (x64). Run TPlayer.exe. Encode Videos uses the bundled ffmpeg.exe.
 Command line: TPlayer.exe [video...]   TPlayer.exe --encode FILES/FOLDERS...

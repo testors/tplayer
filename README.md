@@ -55,15 +55,18 @@ macOS, Windows, Linux 판 모두 같은 C++·wxWidgets 코드로 빌드하며, �
 | --- | --- | --- |
 | macOS 15 이상 (Apple Silicon) | `TPlayer-<버전>-macos-arm64.zip` | 압축을 풀어 `TPlayer.app`을 응용 프로그램 폴더로 옮깁니다. 열리지 않으면 시스템 설정 → 개인정보 보호 및 보안에서 "그래도 열기"를 누릅니다. |
 | Windows 10 이상 (x64) | `TPlayer-<버전>-windows-x64.zip` | 압축을 풀고 `TPlayer.exe`를 실행합니다(설치 없음). "Windows의 PC 보호" 창이 뜨면 "추가 정보" → "실행"을 누릅니다. |
+| Linux (x86_64) | `TPlayer-<버전>-linux-x86_64.AppImage` | `chmod +x`로 실행 권한을 주고 실행합니다. Ubuntu 24.04 이후처럼 glibc 2.39 이상인 배포판에서 동작합니다. FUSE가 없으면 `--appimage-extract-and-run`을 붙입니다. |
 
-Linux 판은 아직 배포하지 않습니다([빌드](#linux-debianubuntu) 참고).
+일괄 인코딩용 ffmpeg가 함께 들어 있습니다. 함께 들어간 라이브러리와 프로그램의 버전, 라이선스, 그 버전의 소스 위치는
+각 파일의 `…-THIRD-PARTY.txt`에 있습니다(패키지 안에도 `THIRD-PARTY.txt`로 들어 있음).
 
 ### 릴리스 만들기
 
 `CMakeLists.txt`의 `project(TPlayer VERSION x.y.z)`를 올려 커밋하고 같은 버전의 태그를 push합니다.
-CI(`.github/workflows/ci.yml`)가 push마다 macOS(`macos-15` runner, Homebrew)와 Windows(Ubuntu에서 크로스 빌드)
-패키지를 만들고, 번들된 ffmpeg로 만든 테스트 영상에 `tplayer-verify --quick`을 돌립니다(Windows 패키지는 실제 Windows
-runner에서). 태그가 `v<버전>`이면 두 패키지를 GitHub 릴리스로 올립니다.
+CI(`.github/workflows/ci.yml`)가 push마다 macOS(`macos-15` runner, Homebrew), Windows(Ubuntu에서 크로스 빌드),
+Linux(Ubuntu 24.04, AppImage) 패키지와 각각의 `THIRD-PARTY.txt`를 만들고, 번들된 ffmpeg로 만든 테스트 영상에
+`tplayer-verify --quick`을 돌립니다. Windows 패키지는 실제 Windows runner에서, Linux AppImage는 Xvfb에서 직접 실행해
+영상을 열고 프레임을 넘겨 봅니다. 태그가 `v<버전>`이면 세 패키지를 GitHub 릴리스로 올립니다.
 
 ```bash
 git tag v2.0.0 && git push origin v2.0.0
@@ -98,7 +101,11 @@ sudo apt install cmake ninja-build pkg-config libwxgtk3.2-dev libwxgtk-gl3.2-dev
     libass-dev zlib1g-dev libasound2-dev libpulse-dev
 cmake -S . -B build -G Ninja && cmake --build build
 build/TPlayer 영상.mp4
+scripts/build-appimage.sh     # build/TPlayer-<버전>-linux-<arch>.AppImage (ffmpeg 패키지, dpkg, curl 필요)
 ```
+
+AppImage는 linuxdeploy와 GTK 플러그인으로 TPlayer, ffmpeg 도구와 둘이 쓰는 라이브러리(기본 시스템 라이브러리 제외)를
+넣고, 그 패키지들의 copyright 파일과 `THIRD-PARTY.txt`를 함께 넣습니다. 빌드한 시스템의 glibc 이상에서 실행됩니다.
 
 컨테이너(Debian trixie: wxWidgets 3.2, FFmpeg 7.1)에서 빌드하고, 검증 도구를 돌린 뒤 Xvfb에서 앱을 자동 실행해
 스크린샷까지 찍을 수 있습니다.
@@ -108,7 +115,7 @@ docker build -f docker/linux-dev.Dockerfile -t tplayer-linux-dev .
 docker run --rm -v $PWD:/src:ro -v $OUT:/out -v $MEDIA:/media:ro tplayer-linux-dev /src/scripts/test-linux.sh
 ```
 
-> Linux 판은 아직 실제 Linux에서 빌드·실행해 보지 않았습니다(빌드 설정, 컨테이너, `test-linux.sh`만 준비).
+배포용 AppImage는 CI의 Ubuntu 24.04 runner에서 만들고 Xvfb에서 실행해 검사합니다.
 
 ### Windows
 
@@ -410,7 +417,8 @@ Apple M4, `--budget-mb 2048 --naive 60`, 소프트웨어 디코딩. 모든 파�
 | `third_party/` | miniaudio.h (public domain / MIT-0) |
 | `docker/` | Linux 빌드·테스트, Windows 크로스 빌드 이미지 |
 | `.github/workflows/` | CI: macOS·Windows 패키지 빌드와 검사, 태그를 push하면 릴리스 |
-| `scripts/` | `build-mac.sh`, `build-windows.sh`, `ci-verify.sh`(CI 검사), `test-linux.sh`, `msys2-fetch.py`, `make-test-videos.sh`, `make-test-subtitles.py`, `make-icon.swift`(아이콘을 코드로 그림), `make-icon-assets.sh` |
+| `packaging/linux/` | AppImage의 데스크톱 파일 |
+| `scripts/` | `build-mac.sh`, `build-windows.sh`, `build-appimage.sh`, `third-party.py`(THIRD-PARTY.txt), `ci-verify.sh`(CI 검사), `test-linux.sh`, `msys2-fetch.py`, `make-test-videos.sh`, `make-test-subtitles.py`, `make-icon.swift`(아이콘을 코드로 그림), `make-icon-assets.sh` |
 | `docs/` | README에 쓰는 스크린샷 |
 
 `src/app/`:
@@ -435,12 +443,13 @@ Apple M4, `--budget-mb 2048 --naive 60`, 소프트웨어 디코딩. 모든 파�
 - 처음 열 때 파일 전체를 한 번 읽어 인덱스를 만듭니다(SSD에서 GB당 수백 ms). 그동안에도 재생·이동은 되지만
   마지막 프레임·시크바·아직 읽지 않은 위치로는 인덱싱이 끝난 뒤에 갈 수 있고, 파일에 든 자막도 그때 나타납니다.
 - HDR(PQ/HLG)은 톤매핑 없이 표시합니다.
-- Linux 빌드는 아직 실제 Linux에서 빌드·실행해 보지 않았습니다(빌드 설정, 컨테이너, `test-linux.sh`만 준비).
-- Linux 배포 패키지(AppImage/Flatpak) 없음. Windows 패키지는 MSYS2 FFmpeg의 의존성 때문에 큽니다.
+- Linux는 x86_64 AppImage만 배포합니다(Flatpak, arm64 없음). Linux 데스크톱에서 직접 써 본 검증은 CI의 Xvfb 실행뿐입니다.
+- Windows 패키지는 MSYS2 FFmpeg의 의존성 때문에 큽니다.
 - 플레이리스트 없음, 두 번째 자막 동시 표시 없음, 자막 온라인 검색 없음.
 - 아이디어: 두 영상 A/B 비교(동기 스텝), 프레임 차이(diff) 보기, 픽셀 격자 오버레이, 구간 마커/메모.
 
 ## 라이선스
 
 [GNU General Public License v3.0](LICENSE). 배포판에는 GPL로 빌드한 FFmpeg(x264·x265 포함)와 wxWidgets(wxWindows Library Licence),
-libass(ISC) 등이 함께 들어갑니다. `third_party/miniaudio.h`는 퍼블릭 도메인(또는 MIT-0)입니다.
+libass(ISC) 등이 함께 들어갑니다. 각각의 버전·라이선스와 그 버전의 소스 위치는 패키지마다 `THIRD-PARTY.txt`에
+적혀 있습니다(`scripts/third-party.py`가 Homebrew·MSYS2·dpkg 정보로 만듦). `third_party/miniaudio.h`는 퍼블릭 도메인(또는 MIT-0)입니다.

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds a self-contained macOS app: build/dist/TPlayer.app with the wxWidgets, FFmpeg and libass dylibs
-# and the ffmpeg tool used by "Encode Videos", and build/dist/TPlayer-<version>-macos-<arch>.zip of it.
+# and the ffmpeg tool used by "Encode Videos", and build/dist/TPlayer-<version>-macos-<arch>.zip of it, with
+# THIRD-PARTY.txt (the bundled Homebrew packages, their licenses and sources) in the app and next to the zip.
 #   TPLAYER_BUNDLE_ID=my.bundle.id scripts/build-mac.sh   (bundle id override)
 # Homebrew libraries are built for the macOS they were installed on: the bundle runs on that macOS or later.
 # Info.plist then says so; on CI (CI set), a bundle that needs a newer macOS than Info.plist's is an error.
@@ -15,8 +16,11 @@ APP="$DIST/TPlayer.app"
 rm -rf "$DIST"
 mkdir -p "$DIST"
 ditto "$BUILD/TPlayer.app" "$APP"
+SOURCES="$BUILD/bundled-files.txt"   # bundled file <TAB> the Homebrew file it is a copy of
+: > "$SOURCES"
 if FFMPEG="$(command -v ffmpeg)"; then
     cp "$(readlink -f "$FFMPEG")" "$APP/Contents/MacOS/ffmpeg"
+    printf 'ffmpeg\t%s\n' "$(readlink -f "$FFMPEG")" >> "$SOURCES"
     chmod u+w "$APP/Contents/MacOS/ffmpeg"
 else
     echo "warning: ffmpeg tool not found; Encode Videos will look for it at run time" >&2
@@ -44,6 +48,7 @@ for pass in 1 2 3 4 5 6 7 8; do
             src="$real"
             if [[ ! -f "$FW/$name" ]]; then
                 cp -L "$src" "$FW/$name"; chmod u+w "$FW/$name"
+                printf '%s\t%s\n' "$name" "$src" >> "$SOURCES"
                 install_name_tool -id "@executable_path/../Frameworks/$name" "$FW/$name" 2>/dev/null
             fi
             install_name_tool -change "$dep" "@executable_path/../Frameworks/$name" "$f" 2>/dev/null
@@ -74,8 +79,11 @@ if [[ "$NEED" != "$TARGET" ]]; then
     /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $NEED" "$PLIST"
 fi
 cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
+ARCH="$(uname -m)"
+python3 scripts/third-party.py homebrew "$APP/Contents/Resources/THIRD-PARTY.txt" "$VERSION" < "$SOURCES"
+cp "$APP/Contents/Resources/THIRD-PARTY.txt" "$DIST/TPlayer-$VERSION-macos-$ARCH-THIRD-PARTY.txt"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep "$APP"
-ZIP="$DIST/TPlayer-$VERSION-macos-$(uname -m).zip"
+ZIP="$DIST/TPlayer-$VERSION-macos-$ARCH.zip"
 ditto -c -k --keepParent "$APP" "$ZIP"
 echo "Built $APP ($(du -sh "$APP" | cut -f1), macOS $NEED or later), $ZIP ($(du -sh "$ZIP" | cut -f1))"
