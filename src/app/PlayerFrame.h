@@ -140,11 +140,20 @@ private:
     void updateSeekTip(int frame);
     void syncTitlebar();
 
-    // Loading
+    // Loading. The video shows and plays as soon as the start of the file is indexed; the index grows
+    // while the rest is scanned in the background.
     void startLoading();
-    void didLoad(std::shared_ptr<VideoSource> src, std::vector<AudioStreamInfo> streams, int audioSel,
-                 std::shared_ptr<AudioDecoder> decoder);
+    void didLoad(std::shared_ptr<VideoSource> src, std::shared_ptr<const MediaIndex> index,
+                 std::vector<AudioStreamInfo> streams, int audioSel, std::shared_ptr<AudioDecoder> decoder);
+    void indexGrew(std::shared_ptr<const MediaIndex> index);
+    void indexDone(VideoSource::ScanResult result);
+    void indexProgressed(double fraction);
     void loadFailed(const wxString &message);
+    /// While indexing: frame i (or time t) is not indexed yet, so it cannot be shown. Tells the user so.
+    bool notIndexedYet(int i);
+    bool notIndexedYet(double t);
+    void showIndexingNotice();
+    wxString indexingText() const;
     void sizeWindowToVideo();
     void updateAspectLock();
 
@@ -247,6 +256,9 @@ private:
     OsdOverlay osd_;
     InfoBoxOverlay centerBox_, loadingBox_;
     SeekTipOverlay seekTip_;
+    SeekTipOverlay notice_; // small balloon above the controller ("Indexing frames… 42%")
+    wxTimer noticeTimer_;
+    wxTimer loadingTimer_; // the loading box only shows when the start of the file takes a while
     JumpOverlay jump_;
     ShadeOverlay shade_;
     double oscOffsetX_ = 0, oscOffsetY_ = 0; // y up
@@ -273,6 +285,8 @@ private:
     wxTimer sidebarTimer_;
 
     // State
+    bool indexing_ = false; // the index is partial: the rest of the file is being scanned
+    double indexProgress_ = 0;
     int focus_ = 0;
     std::optional<int> displayed_;
     FramePtr currentFrame_;

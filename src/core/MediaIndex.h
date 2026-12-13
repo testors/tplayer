@@ -33,7 +33,20 @@ struct SeekPoint {
 
 class MediaIndex {
 public:
-    MediaIndex(const VDPacketInfo *packets, int64_t count, int tbNum, int tbDen, std::optional<double> frameRate);
+    /// Indexes `count` packets (file order). With `limit`, a partial index of a file still being scanned:
+    /// only frames and keyframes whose timestamp is below `limit` (see stableLimit), so that every frame
+    /// number in it is already final.
+    MediaIndex(const VDPacketInfo *packets, int64_t count, int tbNum, int tbDen, std::optional<double> frameRate,
+               std::optional<int64_t> limit = std::nullopt);
+
+    /// While scanning, after the first `count` packets of a file: a timestamp no later packet can fall
+    /// below (decode timestamps only grow and pts >= dts), so the frames below it are numbered for good.
+    /// kNoPts when there is none yet.
+    static int64_t stableLimit(const VDPacketInfo *packets, int64_t count);
+
+    /// False for a partial index: frames with a timestamp >= limitPts are not in it yet.
+    bool complete = true;
+    int64_t limitPts = INT64_MAX;
 
     std::vector<FrameEntry> frames;
     std::vector<int64_t> pts;
@@ -62,6 +75,11 @@ public:
     std::optional<int> frameIndexForPts(int64_t p) const;
     /// Last frame whose presentation time (seconds from the first frame) is <= t.
     int frameIndexAtTime(double t) const;
+    /// Whether frameIndexAtTime(t) is final: always for a complete index; for a partial one, while t is
+    /// before the first timestamp not indexed yet.
+    bool coversTime(double t) const;
+    /// Same frames under the same numbers as the start of `other` (a partial index and its complete one).
+    bool isPrefixOf(const MediaIndex &other) const;
     /// The keyframe the decoder must start from to produce `index`.
     const SeekPoint &seekPoint(int index) const;
     std::optional<int> previousKeyframe(int before) const;
@@ -90,7 +108,9 @@ private:
 /// packet position. Call reset() after every seek.
 class FrameMapper {
 public:
-    explicit FrameMapper(const MediaIndex &index) : index_(index) {}
+    explicit FrameMapper(const MediaIndex &index) : index_(&index) {}
+    /// A grown version of the same index (the frames already numbered keep their numbers).
+    void setIndex(const MediaIndex &index) { index_ = &index; }
     void reset(int floor = 0) {
         lastPts_ = kNoPts;
         dupCount_ = 0;
@@ -99,7 +119,7 @@ public:
     std::optional<int> map(int64_t pts, int64_t pos);
 
 private:
-    const MediaIndex &index_;
+    const MediaIndex *index_;
     int64_t lastPts_ = kNoPts;
     int dupCount_ = 0;
     int floor_ = 0;

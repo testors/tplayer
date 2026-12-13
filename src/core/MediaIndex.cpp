@@ -7,9 +7,27 @@
 
 namespace tp {
 
+int64_t MediaIndex::stableLimit(const VDPacketInfo *packets, int64_t count) {
+    // The smallest decode timestamp of the last packets, not just the last one: a little slack for
+    // streams whose dts is not strictly increasing.
+    constexpr int64_t kWindow = 32;
+    int64_t limit = kNoPts;
+    for (int64_t n = std::max<int64_t>(0, count - kWindow); n < count; n++) {
+        const VDPacketInfo &p = packets[n];
+        int64_t t = p.dts != kNoPts ? p.dts : p.pts;
+        if (t == kNoPts) continue;
+        if (limit == kNoPts || t < limit) limit = t;
+    }
+    return limit;
+}
+
 MediaIndex::MediaIndex(const VDPacketInfo *packets, int64_t count, int tbNum, int tbDen,
-                       std::optional<double> frameRate) {
+                       std::optional<double> frameRate, std::optional<int64_t> limit) {
     timeBase = tbDen > 0 ? double(tbNum) / double(tbDen) : 1.0 / 90000;
+    if (limit) {
+        complete = false;
+        limitPts = *limit;
+    }
 
     struct Key {
         int64_t pts, dts, pos;
@@ -25,6 +43,7 @@ MediaIndex::MediaIndex(const VDPacketInfo *packets, int64_t count, int tbNum, in
         if (p.pts != kNoPts) t = p.pts;
         else if (p.dts != kNoPts) t = p.dts;
         else continue;
+        if (t >= limitPts) continue; // not final yet (partial index)
         bool isKey = (p.flags & VD_PKT_KEY) != 0;
         bool discard = (p.flags & VD_PKT_DISCARD) != 0;
         if (isKey) keys.push_back({t, p.dts, p.pos, !discard});
@@ -157,6 +176,20 @@ int MediaIndex::frameIndexAtTime(double t) const {
     return std::clamp(i, 0, int(pts.size()) - 1);
 }
 
+bool MediaIndex::coversTime(double t) const {
+    if (complete) return true;
+    return firstPts + int64_t(std::floor(t / timeBase + 1e-6)) < limitPts;
+}
+
+bool MediaIndex::isPrefixOf(const MediaIndex &other) const {
+    if (count() > other.count()) return false;
+    for (int i = 0; i < count(); i++) {
+        const FrameEntry &a = frames[size_t(i)], &b = other.frames[size_t(i)];
+        if (a.pts != b.pts || a.pos != b.pos || a.isKey != b.isKey) return false;
+    }
+    return true;
+}
+
 const SeekPoint &MediaIndex::seekPoint(int index) const {
     int lo = 0, hi = int(seekPoints.size());
     while (lo < hi) {
@@ -194,7 +227,7 @@ int MediaIndex::firstFrameAtSubtitleMs(int64_t ms, double origin, double delay) 
 }
 
 std::optional<int> FrameMapper::map(int64_t p, int64_t pos) {
-    const auto &a = index_.pts;
+    const auto &a = index_->pts;
     int lo = MediaIndex::lowerBound(a, p);
     if (p != kNoPts && lo < int(a.size()) && a[lo] == p) {
         if (p == lastPts_) dupCount_ += 1;
@@ -206,7 +239,7 @@ std::optional<int> FrameMapper::map(int64_t p, int64_t pos) {
         int hi = MediaIndex::lowerBound(a, p + 1);
         return std::min(std::max(lo, floor_) + dupCount_, hi - 1);
     }
-    return index_.frameIndex(pos, p);
+    return index_->frameIndex(pos, p);
 }
 
 } // namespace tp

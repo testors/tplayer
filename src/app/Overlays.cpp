@@ -538,6 +538,10 @@ void OscOverlay::paint(wxGraphicsContext *gc, double w, double h) {
     RectD t{sb.x + 6, sb.y + sb.h / 2 - 2, sb.w - 12, 4};
     auto xFor = [&](int f) { return frameCount <= 1 ? t.x : t.x + t.w * double(f) / double(frameCount - 1); };
     fillRounded(gc, t.x, t.y, t.w, t.h, 2, white(0.2));
+    if (indexProgress >= 0) {
+        fillRounded(gc, t.x, t.y, std::max(t.h, t.w * std::clamp(indexProgress, 0.0, 1.0)), t.h, 2, white(0.32));
+        return;
+    }
     if (frameCount > 0) {
         // Decoded frames (instantly viewable)
         for (auto [a, b] : cachedRanges) {

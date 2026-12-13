@@ -57,8 +57,10 @@ typedef struct {
     int32_t flags;
 } VDPacketInfo;
 
-// Return non-zero to cancel the scan.
-typedef int (*VDProgressCallback)(void *_Nullable ctx, double fraction);
+// Called on the scanning thread about every 512 packets with the progress (0...1) and the video packets
+// read so far, in file order (valid during the call only). Return non-zero to cancel the scan.
+typedef int (*VDProgressCallback)(void *_Nullable ctx, double fraction, const VDPacketInfo *_Nonnull packets,
+                                  int64_t count);
 
 // Scans all packets of `stream_index` using a private demuxer instance.
 // On success returns 0 and *out (malloc'ed, free with vd_free) holds *count entries in file order.

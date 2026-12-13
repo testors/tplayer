@@ -72,7 +72,11 @@ public:
     ~DecodeEngine();
 
     std::shared_ptr<VideoSource> source;
-    const MediaIndex &index() const { return *source->index; }
+
+    /// The index grew while the file is still being scanned (frames keep their numbers), or the scan
+    /// finished. `renumbered`: the frames were numbered differently (a damaged file broke the partial
+    /// index): the cache is dropped.
+    void setIndex(std::shared_ptr<const MediaIndex> index, bool renumbered = false);
 
     /// Called on the UI thread (coalesced) whenever new frames were cached.
     std::function<void()> onUpdate;
@@ -96,6 +100,7 @@ private:
     struct Windows {
         int retBack, retAhead, preBack, preAhead;
     };
+    const MediaIndex &index() const { return *index_; } // lock held
     Windows windows() const;
     bool wanted(int i) const { return !cache_.get(i) && !missing_.count(i); }
     std::optional<int> nextTarget();
@@ -111,6 +116,8 @@ private:
     std::function<void(std::function<void()>)> post_;
 
     // Shared state (guarded by m_).
+    std::shared_ptr<const MediaIndex> index_;
+    bool renumbered_ = false;
     int focus_ = 0;
     int direction_ = 1;
     bool playing_ = false;
@@ -130,6 +137,7 @@ private:
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 
     // Worker-only state.
+    std::shared_ptr<const MediaIndex> workerIndex_; // the one mapper_ uses
     std::optional<int> decPos_;
     bool decEOF_ = false;
     int64_t seekFloorPts_ = 0;

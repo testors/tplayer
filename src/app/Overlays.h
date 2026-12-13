@@ -88,6 +88,9 @@ public:
     bool muted = false, audioAvailable = false;
     wxString leftLabel, rightLabel;
     int frameCount = 0, position = 0;
+    /// 0...1 while the file is still being indexed: the seek bar shows that progress (there is no whole
+    /// file to map positions to yet); -1 once indexed.
+    double indexProgress = -1;
     std::vector<std::pair<int, int>> cachedRanges;
     std::vector<int> keyframes;
 

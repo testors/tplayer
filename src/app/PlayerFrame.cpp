@@ -18,9 +18,12 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <set>
+#include <thread>
 
 #include "App.h"
 #include "AudioPlayer.h"
@@ -195,6 +198,15 @@ PlayerFrame::PlayerFrame(const wxString &path)
         else showOsd(wxString::Format("Fit to Screen (%d%%)", pct));
     });
     sidebarTimer_.Bind(wxEVT_TIMER, [this](wxTimerEvent &) { animateSidebar(); });
+    noticeTimer_.Bind(wxEVT_TIMER, [this](wxTimerEvent &) {
+        notice_.fadeTo(0, 0.3);
+        canvas_->overlaysChanged();
+    });
+    loadingTimer_.Bind(wxEVT_TIMER, [this](wxTimerEvent &) {
+        if (engine_) return;
+        loadingBox_.setOpacity(1);
+        canvas_->overlaysChanged();
+    });
     scriptTimer_.Bind(wxEVT_TIMER, [this](wxTimerEvent &) { runScript(script_); });
 
     buildViews();
@@ -242,7 +254,7 @@ void PlayerFrame::buildViews() {
     canvas_->widget()->SetDropTarget(new DropTarget(this));
     sideHolder_->SetDropTarget(new DropTarget(this));
 
-    canvas_->setOverlays({&shade_, &osd_, &centerBox_, &loadingBox_, &osc_, &seekTip_, &jump_});
+    canvas_->setOverlays({&shade_, &osd_, &centerBox_, &loadingBox_, &osc_, &seekTip_, &notice_, &jump_});
     setUpAccessibility();
     canvas_->overlayMouse = [this](wxMouseEvent &e, double x, double y) { return overlayMouse(e, x, y); };
     canvas_->onMouseActivity = [this] { mouseActivity(); };
@@ -309,7 +321,7 @@ void PlayerFrame::buildViews() {
     osc_.speed = speed_;
     loadingBox_.text = utf8("Indexing frames…");
     loadingBox_.progress = 0;
-    loadingBox_.setOpacity(1);
+    loadingTimer_.StartOnce(400);
     canvas_->widget()->SetFocus();
 }
 
@@ -801,6 +813,8 @@ void PlayerFrame::showSpeedMenu() {
 }
 
 void PlayerFrame::scrub(int f, bool done) {
+    // The seek bar maps to the whole file, which is not indexed yet (its tip says so).
+    if (indexing_) return;
     // IINA: clicking / dragging the seek bar while playing keeps playing from the new position.
     if (playing_) {
         scrubResumeRate_ = rate_;
@@ -902,7 +916,7 @@ void PlayerFrame::updateSeekTip(int f) {
         }
         return;
     }
-    seekTip_.text = wxString::Format("%d   %s", f + base(), formatTime(idx->time(f)));
+    seekTip_.text = indexing_ ? indexingText() : wxString::Format("%d   %s", f + base(), formatTime(idx->time(f)));
     seekTip_.place(osc_.xForFrame(f), osc_.rect.y, canvas_->sizeDIP().x);
     seekTip_.setOpacity(1);
     canvas_->refresh();
@@ -915,23 +929,17 @@ void PlayerFrame::startLoading() {
     auto closing = closing_;
     std::weak_ptr<int> alive = alive_;
     PlayerFrame *self = this;
-    runInBackground([path, closing, alive, self] {
-        double lastReport = 0;
+    // Tests: a slower scan, to look at the window while it indexes.
+    int slowMs = 0;
+    if (App::get().testMode) {
+        if (const char *v = std::getenv("TPLAYER_TEST_INDEX_DELAY_MS")) slowMs = std::atoi(v);
+    }
+    runInBackground([path, closing, alive, self, slowMs] {
         try {
             // Always multi-threaded software decoding (frame-exact with every codec).
-            auto src = std::make_shared<VideoSource>(path, [&](double frac) {
-                if (frac - lastReport >= 0.01 || frac >= 1) {
-                    lastReport = frac;
-                    postToUI([alive, self, frac] {
-                        if (!alive.lock()) return;
-                        self->loadingBox_.progress = frac;
-                        self->loadingBox_.setNeedsRender();
-                        self->canvas_->refresh();
-                    });
-                }
-                return closing->load();
-            });
-            auto [streams, best] = AudioDecoder::streams(path);
+            auto src = std::make_shared<VideoSource>(path, VideoSource::Deferred{});
+            auto [found, best] = AudioDecoder::streams(path);
+            std::vector<AudioStreamInfo> streams = found;
             std::shared_ptr<AudioDecoder> decoder;
             int sel = -1;
             if (best) {
@@ -941,8 +949,35 @@ void PlayerFrame::startLoading() {
                 } catch (...) {
                 }
             }
-            postToUI([alive, self, src, streams = streams, sel, decoder] {
-                if (alive.lock()) self->didLoad(src, streams, sel, decoder);
+            // The window opens on the first partial index; the scan goes on meanwhile.
+            bool loaded = false;
+            double lastReport = 0;
+            VideoSource::ScanResult result = src->scan(
+                [&](double frac, std::shared_ptr<const MediaIndex> partial) {
+                    if (partial && !loaded) {
+                        loaded = true;
+                        postToUI([alive, self, src, partial, streams, sel, decoder] {
+                            if (alive.lock()) self->didLoad(src, partial, streams, sel, decoder);
+                        });
+                    } else if (partial) {
+                        postToUI([alive, self, partial] {
+                            if (alive.lock()) self->indexGrew(partial);
+                        });
+                    }
+                    if (frac - lastReport >= 0.01 || frac >= 1) {
+                        lastReport = frac;
+                        postToUI([alive, self, frac] {
+                            if (alive.lock()) self->indexProgressed(frac);
+                        });
+                    }
+                    if (slowMs > 0 && frac < 1) std::this_thread::sleep_for(std::chrono::milliseconds(slowMs));
+                    return closing->load();
+                },
+                true);
+            postToUI([alive, self, src, result, loaded, streams, sel, decoder] {
+                if (!alive.lock()) return;
+                if (!loaded) self->didLoad(src, result.index, streams, sel, decoder);
+                self->indexDone(result);
             });
         } catch (const VideoError &e) {
             if (e.kind == VideoError::Cancelled) return;
@@ -959,7 +994,111 @@ void PlayerFrame::startLoading() {
     });
 }
 
+void PlayerFrame::indexProgressed(double frac) {
+    if (closing_->load()) return;
+    indexProgress_ = frac;
+    if (!engine_) {
+        loadingBox_.progress = frac;
+        loadingBox_.setNeedsRender();
+        canvas_->refresh();
+        return;
+    }
+    if (!indexing_) return;
+    osc_.indexProgress = frac;
+    osc_.setNeedsRender();
+    if (notice_.opacity() > 0) {
+        notice_.text = indexingText();
+        notice_.place(osc_.rect.x + osc_.rect.w / 2, osc_.rect.y, canvas_->sizeDIP().x);
+    }
+    if (seekTip_.opacity() > 0 && osc_.hover == OscOverlay::Part::SeekBar) updateSeekTip(osc_.seekHover);
+    canvas_->refresh();
+}
+
+void PlayerFrame::indexGrew(std::shared_ptr<const MediaIndex> idx) {
+    if (closing_->load() || !source_ || !engine_ || !indexing_) return;
+    source_->index = idx;
+    engine_->setIndex(idx);
+    osc_.frameCount = idx->count();
+    if (changeSearch_) continueChangeSearch(); // it waits at the end of the indexed part
+    if (sidebarVisible_) fillFileInfo();
+}
+
+void PlayerFrame::indexDone(VideoSource::ScanResult r) {
+    if (closing_->load() || !source_ || !engine_) return;
+    std::shared_ptr<const MediaIndex> old = source_->index;
+    bool renumbered = old != r.index && !old->isPrefixOf(*r.index);
+    if (renumbered) {
+        // Not expected (a damaged file whose timestamps go backwards): the frames were numbered
+        // differently while indexing. Go on from the same picture under its final number.
+        wxLogDebug("TPlayer: frame numbers changed when indexing finished");
+        double resume = playing_ ? rate_ : 0;
+        if (playing_) pause();
+        changeSearch_.reset();
+        const FrameEntry &e = old->frames[size_t(std::clamp(focus_, 0, old->count() - 1))];
+        focus_ = std::clamp(r.index->frameIndex(e.pos, e.pts).value_or(focus_), 0, r.index->count() - 1);
+        displayed_.reset();
+        currentFrame_.reset();
+        source_->index = r.index;
+        indexing_ = false;
+        engine_->setIndex(r.index, true);
+        go(focus_, direction_, false);
+        if (resume != 0) play(resume);
+    } else {
+        source_->index = r.index;
+        indexing_ = false;
+        if (old != r.index) engine_->setIndex(r.index);
+    }
+    osc_.frameCount = r.index->count();
+    osc_.keyframes = r.index->keyframes;
+    osc_.indexProgress = -1;
+    osc_.setNeedsRender();
+    if (notice_.opacity() > 0) {
+        noticeTimer_.Stop();
+        notice_.fadeTo(0, 0.2);
+    }
+    if (seekTip_.opacity() > 0 && osc_.hover == OscOverlay::Part::SeekBar) updateSeekTip(osc_.seekHover);
+    fillFileInfo();
+    if (displayed_) updateFrameInfo(*displayed_, currentFrame_);
+    if (changeSearch_) continueChangeSearch();
+    // Subtitle streams of the file itself are collected by the scan.
+    source_->subtitles = r.subtitles;
+    if (r.subtitles) {
+        subtitleSources_.insert(subtitleSources_.begin(), r.subtitles);
+        if (subtitleSelection_ >= 0) subtitleSelection_ += int(r.subtitles->streams.size()); // options moved down
+        if (subtitleSelection_ < 0 && !subtitleTrack_) selectDefaultSubtitle();
+        else updateSubtitleInfo();
+    }
+    canvas_->overlaysChanged();
+}
+
+wxString PlayerFrame::indexingText() const {
+    return wxString::Format(utf8("Indexing frames… %d%%"), int(std::floor(indexProgress_ * 100)));
+}
+
+void PlayerFrame::showIndexingNotice() {
+    notice_.text = indexingText();
+    notice_.place(osc_.rect.x + osc_.rect.w / 2, osc_.rect.y, canvas_->sizeDIP().x);
+    notice_.fadeTo(1, 0.08);
+    noticeTimer_.StartOnce(1500);
+    canvas_->overlaysChanged();
+}
+
+bool PlayerFrame::notIndexedYet(int i) {
+    const MediaIndex *idx = index();
+    if (!indexing_ || !idx || i < idx->count()) return false;
+    showIndexingNotice();
+    return true;
+}
+
+bool PlayerFrame::notIndexedYet(double t) {
+    const MediaIndex *idx = index();
+    if (!indexing_ || !idx || idx->coversTime(t)) return false;
+    showIndexingNotice();
+    return true;
+}
+
 void PlayerFrame::loadFailed(const wxString &message) {
+    loadingTimer_.Stop();
     loadingBox_.setOpacity(0);
     canvas_->refresh();
     if (App::get().testMode) wxLogMessage("TPlayer: %s", message);
@@ -967,10 +1106,12 @@ void PlayerFrame::loadFailed(const wxString &message) {
     Close();
 }
 
-void PlayerFrame::didLoad(std::shared_ptr<VideoSource> src, std::vector<AudioStreamInfo> streams, int audioSel,
-                          std::shared_ptr<AudioDecoder> decoder) {
+void PlayerFrame::didLoad(std::shared_ptr<VideoSource> src, std::shared_ptr<const MediaIndex> idx,
+                          std::vector<AudioStreamInfo> streams, int audioSel, std::shared_ptr<AudioDecoder> decoder) {
     if (closing_->load()) return;
     source_ = std::move(src);
+    source_->index = idx;
+    indexing_ = !idx->complete;
     audioStreams_ = std::move(streams);
     audioSelection_ = decoder ? audioSel : -1;
     if (decoder) attachAudio(decoder);
@@ -980,9 +1121,11 @@ void PlayerFrame::didLoad(std::shared_ptr<VideoSource> src, std::vector<AudioStr
     CacheBudget::shared().add(engine_.get());
     engine_->start();
 
+    loadingTimer_.Stop();
     loadingBox_.setOpacity(0);
     osc_.frameCount = index()->count();
-    osc_.keyframes = index()->keyframes;
+    osc_.keyframes = indexing_ ? std::vector<int>() : index()->keyframes;
+    osc_.indexProgress = indexing_ ? indexProgress_ : -1;
     osc_.speed = speed_;
     osc_.setNeedsRender();
     canvas_->setSampleAspect(source_->info.sampleAspect);
@@ -1051,7 +1194,7 @@ WXLRESULT PlayerFrame::MSWWindowProc(WXUINT msg, WXWPARAM wParam, WXLPARAM lPara
 // MARK: Navigation
 
 void PlayerFrame::go(int i, int d, bool announce) {
-    if (!engine_) return;
+    if (!engine_ || notIndexedYet(i)) return;
     changeSearch_.reset();
     if (!playing_ && audio_) {
         audio_->prewarm(); // likely to play from here soon
@@ -1078,6 +1221,7 @@ void PlayerFrame::seekSeconds(double s, bool isRepeat) {
     // Held key: do not queue up seeks faster than frames reach the screen.
     if (isRepeat && displayed_ != focus_) return;
     double t = idx->time(focus_) + s;
+    if (notIndexedYet(t)) return;
     int target = t <= 0 ? 0 : idx->frameIndexAtTime(t);
     if (!playing_) {
         go(target, s >= 0 ? 1 : -1);
@@ -1101,6 +1245,8 @@ std::optional<int> PlayerFrame::parseTarget(const wxString &text) const {
     s.Trim().Trim(false);
     if (s.empty()) return std::nullopt;
     auto number = [](const wxString &p, double &v) { return !p.empty() && p.ToCDouble(&v); };
+    // A time past the part indexed so far: count(), which go() reports as not indexed yet.
+    auto atTime = [idx](double t) { return idx->coversTime(t) ? idx->frameIndexAtTime(t) : idx->count(); };
     if (s.Contains(":")) {
         double t = 0;
         int used = 0;
@@ -1113,11 +1259,11 @@ std::optional<int> PlayerFrame::parseTarget(const wxString &text) const {
             used++;
         }
         if (used == 0) return std::nullopt;
-        return idx->frameIndexAtTime(t);
+        return atTime(t);
     }
     if (s.Last() == 's' || s.Last() == 'S') {
         double v = 0;
-        if (number(s.Left(s.length() - 1), v)) return idx->frameIndexAtTime(v);
+        if (number(s.Left(s.length() - 1), v)) return atTime(v);
     }
     long n = 0;
     if (s.ToLong(&n)) return int(n) - base();
@@ -1130,6 +1276,7 @@ void PlayerFrame::jump(const wxString &text) {
         wxBell();
         return;
     }
+    if (notIndexedYet(*t)) return;
     if (playing_) pause();
     go(*t, *t >= focus_ ? 1 : -1);
 }
@@ -1201,8 +1348,9 @@ void PlayerFrame::goKeyframe(int dir, bool isRepeat) {
     const MediaIndex *idx = index();
     if (!idx) return;
     if (isRepeat && displayed_ != focus_) return;
-    if (playing_) pause();
     auto k = dir > 0 ? idx->nextKeyframe(focus_) : idx->previousKeyframe(focus_);
+    if (!k && dir > 0 && notIndexedYet(idx->count())) return; // perhaps in the part not indexed yet
+    if (playing_) pause();
     if (k) go(*k, dir);
 }
 
@@ -1212,7 +1360,7 @@ void PlayerFrame::firstFrame() {
 }
 
 void PlayerFrame::lastFrame() {
-    if (!index()) return;
+    if (!index() || notIndexedYet(index()->count())) return;
     if (playing_) pause();
     go(index()->count() - 1, -1);
 }
@@ -1420,6 +1568,11 @@ void PlayerFrame::continueChangeSearch() {
             return;
         }
     }
+    if (s.dir > 0 && indexing_) {
+        // The end of the part indexed so far: go on when the index has grown.
+        changeSearch_ = s;
+        return;
+    }
     // Reached the start / end of the file.
     if (s.dir < 0) {
         finishChangeSearch(0, s);
@@ -1487,7 +1640,7 @@ void PlayerFrame::play(double r) {
     const MediaIndex *idx = index();
     if (!idx || !engine_) return;
     changeSearch_.reset();
-    if (r > 0 && focus_ >= idx->count() - 1) go(0, 1, false);
+    if (r > 0 && focus_ >= idx->count() - 1 && !indexing_) go(0, 1, false);
     if (r < 0 && focus_ <= 0) return;
     rate_ = r;
     playing_ = true;
@@ -1585,8 +1738,12 @@ void PlayerFrame::tick() {
     double t0 = now();
     double t = anchorMedia_ + (t0 - anchorHost_) * rate_;
     int target = idx->frameIndexAtTime(t);
-    bool atEnd = false;
-    if (rate_ > 0 && target >= idx->count() - 1) {
+    bool atEnd = false, waitIndex = false;
+    if (rate_ > 0 && !idx->coversTime(t)) {
+        // Playback caught up with the indexing: wait on the last indexed frame.
+        target = idx->count() - 1;
+        waitIndex = true;
+    } else if (rate_ > 0 && target >= idx->count() - 1 && idx->complete) {
         target = idx->count() - 1;
         atEnd = true;
     }
@@ -1604,6 +1761,15 @@ void PlayerFrame::tick() {
         if (displayed_ != target) showFrame(f);
         if (atEnd) {
             pause();
+            return;
+        }
+        if (waitIndex) {
+            anchorMedia_ = idx->time(target) + idx->duration(target) / 2;
+            anchorHost_ = t0;
+            if (audio_ && audio_->isActive()) {
+                audio_->stop();
+                audioHolding_ = true;
+            }
             return;
         }
         if (audioHolding_) {
@@ -1649,8 +1815,10 @@ void PlayerFrame::announceFrame(int i, const FramePtr &f) {
         sub += utf8("   ·  ") + announceNote_;
         announceNote_.clear();
     }
-    showOsd(wxString::Format("%d / %d", i + base(), idx->count()), sub,
-            idx->count() > 1 ? double(i) / double(idx->count() - 1) : 1);
+    if (indexing_) showOsd(wxString::Format(utf8("%d / …"), i + base()), sub);
+    else
+        showOsd(wxString::Format("%d / %d", i + base(), idx->count()), sub,
+                idx->count() > 1 ? double(i) / double(idx->count() - 1) : 1);
 }
 
 void PlayerFrame::updateOscLabels(int i) {
@@ -1666,6 +1834,7 @@ void PlayerFrame::updateOscLabels(int i) {
         l = wxString::Format("%d", i + base());
         r = st.oscShowsRemaining() ? wxString::Format("-%d", idx->count() - 1 - i) : wxString::Format("%d", idx->count());
     }
+    if (indexing_) r = utf8("…"); // the total is not known yet
     if (l != osc_.leftLabel || r != osc_.rightLabel) {
         osc_.leftLabel = l;
         osc_.rightLabel = r;
@@ -1680,7 +1849,8 @@ void PlayerFrame::updateFrameInfo(int i, const FramePtr &f) {
     updateOscLabels(i);
     if (!sidebarVisible_) return; // filled when the sidebar opens
     const FrameEntry &e = idx->frames[size_t(i)];
-    sidebar_->setFrame(wxString::Format("%d", i + base()), wxString::Format("%d frames", idx->count()));
+    sidebar_->setFrame(wxString::Format("%d", i + base()),
+                       indexing_ ? utf8("indexing…") : wxString::Format("%d frames", idx->count()));
     sidebar_->set("Time", formatTime(idx->time(i)));
     sidebar_->set("Type", typeText(f, e.isKey) + (f && f->isCorrupt ? utf8(" · CORRUPT") : wxString()));
     sidebar_->set("Picture", !playing_ ? pictureText(i, f) : dash());
@@ -1755,9 +1925,14 @@ void PlayerFrame::fillFileInfo() {
     sidebar_->set("Size", wxString::Format(utf8("%d × %d"), i.width, i.height) +
                               (i.sampleAspect != 1 ? wxString::Format("  (SAR %.3f)", i.sampleAspect) : wxString()));
     sidebar_->set("Rate", i.frameRate ? wxString::Format("%.3f fps", *i.frameRate) : dash());
-    sidebar_->set("Frames", wxString::Format("%d   (%s)", idx.count(), formatTime(idx.totalDuration())));
-    sidebar_->set("Keyframes", wxString::Format("%d   (GOP avg %.0f, max %d)", int(idx.keyframes.size()), idx.gopStats().average,
-                                                idx.gopStats().maximum));
+    if (indexing_) {
+        sidebar_->set("Frames", indexingText());
+        sidebar_->set("Keyframes", dash());
+    } else {
+        sidebar_->set("Frames", wxString::Format("%d   (%s)", idx.count(), formatTime(idx.totalDuration())));
+        sidebar_->set("Keyframes", wxString::Format("%d   (GOP avg %.0f, max %d)", int(idx.keyframes.size()),
+                                                    idx.gopStats().average, idx.gopStats().maximum));
+    }
     sidebar_->set("Bitrate", i.bitRate > 0 ? wxString::Format("%.2f Mb/s", double(i.bitRate) / 1e6) : dash());
     sidebar_->set("File size", bytesString(i.fileSize));
     sidebar_->set("Decoder", W(i.decoderDescription) + "  ·  " + canvas_->rendererDescription());
@@ -1803,7 +1978,8 @@ wxString PlayerFrame::frameInfoText() const {
     if (!idx || !displayed_) return {};
     int d = *displayed_;
     const FrameEntry &e = idx->frames[size_t(d)];
-    wxString s = wxString::Format("%s  frame %d / %d  %s  pts %lld", fileNameOf(path_), d + base(), idx->count(),
+    wxString total = indexing_ ? utf8("…") : wxString::Format("%d", idx->count());
+    wxString s = wxString::Format("%s  frame %d / %s  %s  pts %lld", fileNameOf(path_), d + base(), total,
                                   formatTime(idx->time(d)), (long long)e.pts);
     if (currentFrame_ && currentFrame_->index == d) s += wxString::Format("  %c", currentFrame_->pictType);
     if (e.isKey) s += " KEY";
@@ -1991,7 +2167,8 @@ void PlayerFrame::teardown() {
     settingsListener_ = 0;
     ticker_.stop();
     for (wxTimer *t : {&statusTimer_, &hideTimer_, &waitTimer_, &spinTimer_, &audioIdleTimer_, &singleClickTimer_,
-                       &osdHideTimer_, &sizeOsdTimer_, &caretTimer_, &sidebarTimer_, &scriptTimer_})
+                       &osdHideTimer_, &sizeOsdTimer_, &caretTimer_, &sidebarTimer_, &scriptTimer_, &noticeTimer_,
+                       &loadingTimer_})
         t->Stop();
     audio_.reset();
     if (engine_) {
@@ -2079,6 +2256,15 @@ void PlayerFrame::runScript(std::vector<wxString> lines) {
         if (line.empty() || line.StartsWith("#")) continue;
         wxString cmd = line.BeforeFirst(' '), arg = line.AfterFirst(' ');
         arg.Trim().Trim(false);
+        if (cmd == "indexed") { // wait until the whole file is indexed
+            if (indexing_) {
+                lines.insert(lines.begin(), line);
+                script_ = lines;
+                scriptTimer_.StartOnce(50);
+                return;
+            }
+            continue;
+        }
         if (cmd == "wait") {
             double s = 0;
             arg.ToCDouble(&s);
@@ -2190,6 +2376,8 @@ void PlayerFrame::runScript(std::vector<wxString> lines) {
                                   cs.x, cs.y, int(IsFullScreen()), int(sidebarVisible_), int(controlsVisible_), osd_.opacity(),
                                   int(jumpOpen_), Settings::shared().volume(), int(Settings::shared().muted()));
             s += wxString::Format(" osdtext \"%s\" osdsub \"%s\" subvisible %d", osd_.text, osd_.sub, int(subtitlesVisible_));
+            s += wxString::Format(" indexing %d frames %d notice %.2f \"%s\"", int(indexing_), index()->count(),
+                                  notice_.opacity(), notice_.text);
             if (jumpOpen_)
                 s += wxString::Format(" jumptext \"%s\" caret %d selection %d-%d focused %d", jump_.text, jump_.caret,
                                       jump_.selectionStart(), jump_.selectionEnd(), int(jump_.focused));
@@ -2543,7 +2731,10 @@ void PlayerFrame::updateSubtitleCue() {
     int f0 = idx->firstFrameAtSubtitleMs(cue->startMs, subtitleOrigin_, subtitleDelay_);
     int f1 = idx->firstFrameAtSubtitleMs(cue->endMs, subtitleOrigin_, subtitleDelay_) - 1;
     sidebar_->set("Cue", formatTime(cue->startMs / 1000.0) + utf8(" → ") + formatTime(cue->endMs / 1000.0));
-    sidebar_->set("Shown on", wxString::Format(utf8("frames %d – %d  (%d)"), f0 + base(), f1 + base(), f1 - f0 + 1));
+    if (indexing_ && f1 >= idx->count() - 1)
+        sidebar_->set("Shown on", f0 < idx->count() ? wxString::Format(utf8("frames %d – …"), f0 + base()) : dash());
+    else
+        sidebar_->set("Shown on", wxString::Format(utf8("frames %d – %d  (%d)"), f0 + base(), f1 + base(), f1 - f0 + 1));
     sidebar_->set("Text", cue->text.empty() ? wxString("(picture)") : W(cue->text));
 }
 
@@ -2615,6 +2806,7 @@ void PlayerFrame::subtitleStep(int dir) {
             go(f, dir);
             return;
         }
+        if (notIndexedYet(f)) return;
         ms = dir > 0 ? *s : *s - 1;
     }
     wxBell();

@@ -111,6 +111,110 @@ static Args arguments(int argc, char **argv) {
     return args;
 }
 
+/// While the app opens a file, the index is published in parts as the scan goes. Checks that (1) after
+/// any number of packets no later packet falls below the stable limit, (2) every partial index is a
+/// prefix of the complete one (same frame numbers, frames and keyframes), and (3) the engine gives the
+/// right pictures across the end of a partial index when it grows to the complete one, as in playback.
+/// Returns the number of failures.
+static int progressiveCheck(const std::string &path, const std::shared_ptr<const MediaIndex> &full,
+                            const std::vector<std::optional<uint64_t>> &truth, int64_t budgetMB, bool allowHW) {
+    char err[256];
+    VDDecoder *d = vd_open_ex(path.c_str(), 0, err, sizeof err);
+    if (!d) return 1;
+    VDStreamInfo si;
+    vd_get_info(d, &si);
+    vd_close(d);
+    std::optional<double> fr;
+    if (si.fr_num > 0 && si.fr_den > 0) fr = double(si.fr_num) / double(si.fr_den);
+    VDPacketInfo *packets = nullptr;
+    int64_t count = 0;
+    if (vd_scan_packets(path.c_str(), si.stream_index, &packets, &count, nullptr, nullptr) < 0) return 1;
+
+    // 1. The smallest ordering timestamp of the packets from k on, against the limit after k packets.
+    std::vector<int64_t> suffixMin(size_t(count) + 1, INT64_MAX);
+    for (int64_t k = count - 1; k >= 0; k--) {
+        const VDPacketInfo &p = packets[k];
+        int64_t t = p.pts != kNoPts ? p.pts : p.dts;
+        suffixMin[size_t(k)] = std::min(suffixMin[size_t(k) + 1], t == kNoPts ? INT64_MAX : t);
+    }
+    int violations = 0;
+    for (int64_t k = 1; k <= count; k++) {
+        int64_t limit = MediaIndex::stableLimit(packets, k);
+        if (limit != kNoPts && suffixMin[size_t(k)] < limit) {
+            if (++violations <= 3) printf("    frontier violation after %lld packets\n", (long long)k);
+        }
+    }
+
+    // 2. Partial indexes at evenly spaced points.
+    int snapshots = 0, mismatches = 0;
+    std::shared_ptr<const MediaIndex> mid;
+    for (int s = 1; s <= 40; s++) {
+        int64_t k = count * s / 41;
+        int64_t limit = k > 0 ? MediaIndex::stableLimit(packets, k) : kNoPts;
+        if (limit == kNoPts) continue;
+        auto part = std::make_shared<const MediaIndex>(packets, k, si.tb_num, si.tb_den, fr, limit);
+        snapshots++;
+        bool same = !part->complete && part->count() <= full->count();
+        for (int i = 0; same && i < part->count(); i++) {
+            const FrameEntry &a = part->frames[size_t(i)], &b = full->frames[size_t(i)];
+            same = a.pts == b.pts && a.dts == b.dts && a.pos == b.pos && a.size == b.size && a.isKey == b.isKey;
+        }
+        // Keyframes the decoder can start from, unless the part has none (it starts at its first frame).
+        bool hasKeys = std::any_of(packets, packets + k, [](const VDPacketInfo &p) { return (p.flags & VD_PKT_KEY) != 0; });
+        for (size_t j = 0; same && hasKeys && j < part->seekPoints.size(); j++) {
+            const SeekPoint &a = part->seekPoints[j];
+            same = j < full->seekPoints.size() && a.pts == full->seekPoints[j].pts && a.dts == full->seekPoints[j].dts &&
+                   a.firstFrame == full->seekPoints[j].firstFrame;
+        }
+        if (!same && ++mismatches <= 3) printf("    partial index after %lld packets is not a prefix\n", (long long)k);
+        if (s == 20) mid = part;
+    }
+    vd_free(packets);
+    printf("  progressive index: %d snapshots  frontier violations %d  prefix mismatches %d\n", snapshots, violations,
+           mismatches);
+    int failures = violations > 0 || mismatches > 0 ? 1 : 0;
+
+    // 3. The engine across the end of a partial index.
+    if (mid && mid->count() > 1 && full->count() > mid->count()) {
+        auto src = std::make_shared<VideoSource>(path, VideoSource::Deferred{}, allowHW);
+        src->index = mid;
+        DecodeEngine engine(src, budgetMB << 20);
+        engine.start();
+        int checked = 0, wrong = 0, missing = 0;
+        auto check = [&](int k) {
+            engine.setFocus(k, 1, true);
+            FramePtr f = engine.waitForFrame(k, 10);
+            checked++;
+            const auto &t = truth[size_t(k)];
+            if (!f) {
+                if (t && ++missing <= 3) printf("    growing index: engine missing frame %d\n", k);
+            } else if (t && *t != PixelProbe::hash(*f->image)) {
+                if (++wrong <= 3) printf("    growing index: WRONG PIXELS at frame %d\n", k);
+            }
+        };
+        int edge = mid->count() - 1;
+        // Playing up to the end of the indexed part (the decoder reads on past it), waiting there, then on.
+        for (int k = std::max(0, edge - 90); k <= edge; k++) check(k);
+        engine.setFocus(edge, 1, true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        engine.setIndex(full);
+        for (int k = edge + 1; k < std::min(full->count(), edge + 240); k++) check(k);
+        // And a jump straight to the end of a partial index from far away.
+        engine.clearCache();
+        engine.setIndex(mid);
+        check(edge);
+        engine.setIndex(full);
+        for (int k = edge + 1; k < std::min(full->count(), edge + 30); k++) check(k);
+        EngineSnapshot snap = engine.snapshot();
+        engine.stop();
+        printf("  growing index: %d frames across the end of a partial index (%d of %d frames)  wrong %d  missing %d  "
+               "unmatched %d\n",
+               checked, mid->count(), full->count(), wrong, missing, snap.unmatchedFrames);
+        if (wrong > 0 || missing > 0) failures++;
+    }
+    return failures;
+}
+
 static void usage() {
     printf("usage: tplayer-verify [--hw | --no-hw] [--budget-mb N] [--naive STEPS] [--quick] file...\n"
            "       tplayer-verify --encode --out DIR [--presets a,b] [--robustness] VIDEO...\n"
@@ -295,6 +399,9 @@ int main(int argc, char **argv) {
         printf("  RESULT: wrong pixels %d, missing %d -> %s\n", wrong, missingCount, ok ? "OK" : "FAIL");
         if (!ok) failures++;
         engine.stop();
+
+        // ---- 2b. Index published in parts while scanning (the app plays before the scan has finished).
+        failures += progressiveCheck(path, src->index, truth, budgetMB, allowHW);
 
         // ---- 3. Naive approach for comparison: seek to the keyframe and decode up to the target for
         // every step back from the end.

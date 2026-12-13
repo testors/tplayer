@@ -72,7 +72,8 @@ std::vector<std::pair<int, int>> FrameCache::ranges() const {
 
 DecodeEngine::DecodeEngine(std::shared_ptr<VideoSource> src, int64_t budget,
                            std::function<void(std::function<void()>)> post)
-    : source(std::move(src)), post_(std::move(post)), cache_(budget), mapper_(*source->index) {
+    : source(std::move(src)), post_(std::move(post)), index_(source->index), cache_(budget), workerIndex_(index_),
+      mapper_(*index_) {
     int64_t w = std::max(source->info.width, 16), h = std::max(source->info.height, 16);
     const std::string &pf = source->info.pixelFormat;
     int bpp = pf.find("10") != std::string::npos || pf.find("12") != std::string::npos ? 3 : 2;
@@ -96,6 +97,19 @@ void DecodeEngine::stop() {
     stopped_ = true;
     *alive_ = false;
     generation_ += 1;
+    cv_.notify_all();
+}
+
+void DecodeEngine::setIndex(std::shared_ptr<const MediaIndex> idx, bool renumbered) {
+    std::lock_guard<std::mutex> g(m_);
+    index_ = std::move(idx);
+    if (renumbered) {
+        cache_.removeAll();
+        missing_.clear();
+        renumbered_ = true;
+    }
+    focus_ = std::clamp(focus_, 0, index_->count() - 1);
+    generation_ += 1; // new frames to prefetch
     cv_.notify_all();
 }
 
@@ -281,7 +295,18 @@ int DecodeEngine::batchStart(int target) {
 
 void DecodeEngine::decode(int target, int gen) {
     VDDecoder *dec = source->decoder;
-    const MediaIndex &idx = index();
+    {
+        std::lock_guard<std::mutex> g(m_);
+        if (workerIndex_ != index_) {
+            workerIndex_ = index_;
+            mapper_.setIndex(*workerIndex_);
+        }
+        if (renumbered_) {
+            renumbered_ = false;
+            decPos_.reset();
+        }
+    }
+    const MediaIndex &idx = *workerIndex_;
     SeekPoint sp = idx.seekPoint(target);
     int bs = batchStart(target);
     if (bs < target) {
@@ -336,6 +361,18 @@ void DecodeEngine::decode(int target, int gen) {
         std::unique_lock<std::mutex> g(m_);
         decodedCount_ += 1;
         std::optional<int> mapped = mapper_.map(info.pts, info.pos);
+        if (!mapped && !idx.complete && info.pts != kNoPts && info.pts >= idx.limitPts) {
+            // Past the part indexed so far, so the target was skipped by the decoder. This frame has no
+            // number yet and is dropped: restart from a keyframe next time (continuing would take the
+            // dropped frame for an undecodable one).
+            markMissing(target, target + 1);
+            cv_.notify_all();
+            g.unlock();
+            vd_image_free(img);
+            decPos_.reset();
+            scheduleNotify();
+            return;
+        }
         if (!mapped) {
             unmatchedCount_ += 1;
             g.unlock();

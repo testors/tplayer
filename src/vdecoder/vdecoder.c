@@ -427,7 +427,7 @@ int vd_scan_packets_ex(const char *path, int stream_index, VDPacketInfo **out, i
         av_packet_unref(pkt);
         if (cb && (++iter & 511) == 0) {
             double frac = total > 0 && fmt->pb ? (double)avio_tell(fmt->pb) / (double)total : 0;
-            if (cb(cb_ctx, frac)) { r = AVERROR_EXIT; break; }
+            if (cb(cb_ctx, frac, arr, n)) { r = AVERROR_EXIT; break; }
         }
     }
     av_packet_free(&pkt);
@@ -435,7 +435,7 @@ int vd_scan_packets_ex(const char *path, int stream_index, VDPacketInfo **out, i
     if (r == AVERROR_EOF) r = 0;
     if (r < 0 && r != AVERROR_EXIT && n > 0) r = 0; // truncated / damaged tail: keep what we have
     if (r < 0) { free(arr); vd_sub_source_free(subs); return r; }
-    if (cb) cb(cb_ctx, 1.0);
+    if (cb) cb(cb_ctx, 1.0, arr, n);
     *out = arr;
     *count = n;
     if (subs_out) *subs_out = vd_sub_source_finish(subs);

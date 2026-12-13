@@ -53,16 +53,35 @@ public:
     /// Throws VideoError.
     explicit VideoSource(const std::string &path, const std::function<bool(double)> &progress = {},
                          bool allowHardware = false);
+    struct Deferred {};
+    /// Only opens the file (fast): `index` and `subtitles` stay empty until a scan() has run.
+    VideoSource(const std::string &path, Deferred, bool allowHardware = false);
     ~VideoSource();
     VideoSource(const VideoSource &) = delete;
     VideoSource &operator=(const VideoSource &) = delete;
 
+    struct ScanResult {
+        std::shared_ptr<const MediaIndex> index;
+        std::shared_ptr<SubtitleSource> subtitles;
+    };
+    /// Receives the progress (0...1) and, with `partials`, now and then a partial index of the frames
+    /// numbered so far (null otherwise). Returns true to cancel.
+    using ScanProgress = std::function<bool(double, std::shared_ptr<const MediaIndex>)>;
+    /// Reads every video packet of the file with its own demuxer. Any thread: it only reads `path` and
+    /// `info`, and sets nothing. Throws VideoError.
+    ScanResult scan(const ScanProgress &progress = {}, bool partials = false) const;
+
     std::string path;
     StreamInfo info;
-    std::unique_ptr<MediaIndex> index;
+    /// Complete, or partial while the owner applies the results of a scan() as they come.
+    std::shared_ptr<const MediaIndex> index;
     /// Subtitle streams embedded in the file (collected while indexing).
     std::shared_ptr<SubtitleSource> subtitles;
     VDDecoder *decoder = nullptr; // owned; used by the decode engine's thread only
+
+private:
+    void open(bool allowHardware);
+    int streamIndex_ = -1;
 };
 
 } // namespace tp
