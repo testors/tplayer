@@ -1,10 +1,13 @@
 #!/bin/bash
 # Builds a self-contained macOS app: build/dist/TPlayer.app with the wxWidgets, FFmpeg and libass dylibs
-# and the ffmpeg tool used by "Encode Videos".
+# and the ffmpeg tool used by "Encode Videos", and build/dist/TPlayer-<version>-macos-<arch>.zip of it.
 #   TPLAYER_BUNDLE_ID=my.bundle.id scripts/build-mac.sh   (bundle id override)
+# Homebrew libraries are built for the macOS they were installed on: the bundle runs on that macOS or later.
+# Info.plist then says so; on CI (CI set), a bundle that needs a newer macOS than Info.plist's is an error.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BUILD=build
+VERSION="$(sed -n 's/^project(TPlayer VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
 cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release ${TPLAYER_BUNDLE_ID:+-DTPLAYER_BUNDLE_ID=$TPLAYER_BUNDLE_ID} >/dev/null
 cmake --build "$BUILD" --target TPlayer
 DIST="$BUILD/dist"
@@ -52,6 +55,27 @@ done
 leftover=$(find "$APP/Contents" -type f \( -name '*.dylib' -o -perm -u+x \) -exec otool -L {} \; 2>/dev/null \
     | grep -E '^\s+(/opt/homebrew/|/usr/local/|@rpath/|@loader_path/)' | sort -u || true)
 if [[ -n "$leftover" ]]; then echo "error: unbundled libraries:"; echo "$leftover"; exit 1; fi
+# The oldest macOS that every binary in the bundle loads on.
+PLIST="$APP/Contents/Info.plist"
+TARGET="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$PLIST")"
+NEED="$TARGET"
+NEWER=""
+while IFS= read -r f; do
+    v="$(otool -l "$f" | awk '/LC_BUILD_VERSION/ { x = 1 } x && $1 == "minos" { print $2; exit }')"
+    [[ -z "$v" ]] && continue
+    if [[ "$(printf '%s\n%s\n' "$TARGET" "$v" | sort -V | tail -1)" != "$TARGET" ]]; then
+        NEWER="$NEWER  $(basename "$f"): macOS $v"$'\n'
+        NEED="$(printf '%s\n%s\n' "$NEED" "$v" | sort -V | tail -1)"
+    fi
+done < <(find "$APP/Contents" -type f \( -name '*.dylib' -o -perm -u+x \))
+if [[ "$NEED" != "$TARGET" ]]; then
+    if [[ -n "${CI:-}" ]]; then printf 'error: binaries need a newer macOS than %s:\n%s' "$TARGET" "$NEWER"; exit 1; fi
+    echo "warning: the Homebrew libraries need macOS $NEED (Info.plist: $TARGET); the bundle says $NEED" >&2
+    /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $NEED" "$PLIST"
+fi
+cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep "$APP"
-echo "Built $APP ($(du -sh "$APP" | cut -f1))"
+ZIP="$DIST/TPlayer-$VERSION-macos-$(uname -m).zip"
+ditto -c -k --keepParent "$APP" "$ZIP"
+echo "Built $APP ($(du -sh "$APP" | cut -f1), macOS $NEED or later), $ZIP ($(du -sh "$ZIP" | cut -f1))"

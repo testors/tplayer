@@ -1,6 +1,7 @@
 #!/bin/bash
 # Cross-builds TPlayer for Windows x64 and packages a portable folder + zip:
 #   llvm-mingw (clang, libc++, UCRT) against MSYS2 CLANG64 binary packages (wxWidgets, FFmpeg, libass).
+#   Output: TPlayer-windows-x64/ and TPlayer-<version>-windows-x64.zip of it.
 #
 #   scripts/build-windows.sh            on macOS or Linux: downloads the toolchain and packages into
 #                                       build-windows/cross on first use, output in build-windows/
@@ -8,6 +9,7 @@
 #   docker run --rm -v $PWD:/src:ro -v $OUT:/out tplayer-windows-cross /src/scripts/build-windows.sh
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
+VERSION="$(sed -n 's/^project(TPlayer VERSION \([0-9.]*\).*/\1/p' "$SRC/CMakeLists.txt")"
 if [[ -d /opt/llvm-mingw && -d /opt/msys2 && -d /out ]]; then   # docker image
     CROSS=/opt OUT=/out
 else
@@ -68,11 +70,13 @@ missing=$(for f in $(find "$PKG" -iname '*.exe' -o -iname '*.dll'); do llvm-objd
         [[ -n "$(find "$BIN" -maxdepth 1 -iname "$d")" ]] && echo "$d"
     done)
 if [[ -n "$missing" ]]; then echo "error: DLLs not packaged: $missing"; exit 1; fi
+cp "$SRC/LICENSE" "$PKG/LICENSE.txt"
 cat > "$PKG/README.txt" <<TXT
 TPlayer for Windows (x64). Run TPlayer.exe. Encode Videos uses the bundled ffmpeg.exe.
 Command line: TPlayer.exe [video...]   TPlayer.exe --encode FILES/FOLDERS...
 Software rendering (no OpenGL): set TPLAYER_SOFTWARE=1.
 TXT
-(cd "$OUT" && rm -f TPlayer-windows-x64.zip && zip -qr TPlayer-windows-x64.zip TPlayer-windows-x64)
-echo "packaged: $(ls "$PKG" | wc -l | tr -d ' ') files, $(du -sh "$PKG" | cut -f1), zip $(du -sh "$OUT/TPlayer-windows-x64.zip" | cut -f1)"
+ZIP="TPlayer-$VERSION-windows-x64.zip"
+(cd "$OUT" && rm -f TPlayer-*windows-x64.zip && zip -qr "$ZIP" TPlayer-windows-x64)
+echo "packaged: $(ls "$PKG" | wc -l | tr -d ' ') files, $(du -sh "$PKG" | cut -f1), $ZIP $(du -sh "$OUT/$ZIP" | cut -f1)"
 file "$PKG/TPlayer.exe" 2>/dev/null || true

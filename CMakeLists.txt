@@ -7,6 +7,11 @@
 # scripts/build-windows.sh (cross build), scripts/test-linux.sh.
 
 cmake_minimum_required(VERSION 3.21)
+# Oldest macOS TPlayer runs on, as LSMinimumSystemVersion in resources/macos/Info.plist.in says (before project()).
+# The bundled libraries have to allow it too: scripts/build-mac.sh checks.
+if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0 CACHE STRING "Oldest macOS TPlayer runs on" FORCE)
+endif()
 project(TPlayer VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)

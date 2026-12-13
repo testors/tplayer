@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="#주요-기능">주요 기능</a> ·
+  <a href="#내려받기">내려받기</a> ·
   <a href="#빌드">빌드</a> ·
   <a href="#화면과-조작">화면과 조작</a> ·
   <a href="#단축키">단축키</a> ·
@@ -46,6 +47,28 @@ macOS, Windows, Linux 판 모두 같은 C++·wxWidgets 코드로 빌드하며, �
 - **자막**: IINA·mpv와 같은 libass 렌더링, SRT·ASS·SMI·WebVTT·PGS·VobSub 등, 문자 인코딩 자동 감지, 프레임 정확 표시.
 - **일괄 인코딩**: H.264·HEVC·AV1·ProRes·PNG 시퀀스, all-intra 옵션. 원본의 모든 프레임과 타임스탬프를 그대로 보존합니다.
 
+## 내려받기
+
+[Releases](https://github.com/testors/tplayer/releases)에서 운영체제에 맞는 파일을 받습니다. 코드 서명을 하지 않은 판이라 처음 실행할 때 운영체제가 경고합니다.
+
+| 운영체제 | 파일 | 설치와 첫 실행 |
+| --- | --- | --- |
+| macOS 15 이상 (Apple Silicon) | `TPlayer-<버전>-macos-arm64.zip` | 압축을 풀어 `TPlayer.app`을 응용 프로그램 폴더로 옮깁니다. 열리지 않으면 시스템 설정 → 개인정보 보호 및 보안에서 "그래도 열기"를 누릅니다. |
+| Windows 10 이상 (x64) | `TPlayer-<버전>-windows-x64.zip` | 압축을 풀고 `TPlayer.exe`를 실행합니다(설치 없음). "Windows의 PC 보호" 창이 뜨면 "추가 정보" → "실행"을 누릅니다. |
+
+Linux 판은 아직 배포하지 않습니다([빌드](#linux-debianubuntu) 참고).
+
+### 릴리스 만들기
+
+`CMakeLists.txt`의 `project(TPlayer VERSION x.y.z)`를 올려 커밋하고 같은 버전의 태그를 push합니다.
+CI(`.github/workflows/ci.yml`)가 push마다 macOS(`macos-15` runner, Homebrew)와 Windows(Ubuntu에서 크로스 빌드)
+패키지를 만들고, 번들된 ffmpeg로 만든 테스트 영상에 `tplayer-verify --quick`을 돌립니다(Windows 패키지는 실제 Windows
+runner에서). 태그가 `v<버전>`이면 두 패키지를 GitHub 릴리스로 올립니다.
+
+```bash
+git tag v2.0.0 && git push origin v2.0.0
+```
+
 ## 빌드
 
 필요한 것: CMake 3.21 이상, Ninja, wxWidgets 3.2 이상(core, base, gl; 3.3 권장), OpenGL,
@@ -58,7 +81,12 @@ brew install cmake ninja wxwidgets ffmpeg libass pkg-config
 cmake -S . -B build -G Ninja && cmake --build build
 open build/TPlayer.app        # 개발용 (Homebrew 라이브러리에 링크)
 scripts/build-mac.sh          # build/dist/TPlayer.app: wxWidgets·FFmpeg·ffmpeg 도구를 넣은 단독 실행 앱
+                              #   + build/dist/TPlayer-<버전>-macos-arm64.zip
 ```
+
+TPlayer는 macOS 15 이상을 대상으로 빌드합니다(`CMAKE_OSX_DEPLOYMENT_TARGET`, Info.plist의 `LSMinimumSystemVersion`).
+Homebrew 라이브러리는 설치한 맥의 macOS 버전용이라, 그보다 새 macOS에서 만든 번들은 그 버전 이상에서만 실행됩니다.
+`build-mac.sh`가 번들의 모든 바이너리를 검사해 Info.plist의 최소 버전을 실제 값으로 고치고 경고합니다(CI에서는 오류).
 
 번들 ID는 `local.tplayer.TPlayer`입니다(CMake 옵션 `TPLAYER_BUNDLE_ID`로 변경).
 
@@ -88,7 +116,7 @@ macOS나 Linux에서 x64용으로 크로스 빌드합니다(llvm-mingw + MSYS2 C
 처음 한 번 도구와 패키지를 `build-windows/cross`에 받습니다.
 
 ```bash
-scripts/build-windows.sh      # → build-windows/TPlayer-windows-x64.zip
+scripts/build-windows.sh      # → build-windows/TPlayer-<버전>-windows-x64.zip
 
 # 또는 Docker로
 docker build -f docker/windows-cross.Dockerfile -t tplayer-windows-cross .
@@ -381,7 +409,8 @@ Apple M4, `--budget-mb 2048 --naive 60`, 소프트웨어 디코딩. 모든 파�
 | `resources/` | 아이콘(PNG, ICO, macOS icns), Windows .rc, macOS Info.plist |
 | `third_party/` | miniaudio.h (public domain / MIT-0) |
 | `docker/` | Linux 빌드·테스트, Windows 크로스 빌드 이미지 |
-| `scripts/` | `build-mac.sh`, `build-windows.sh`, `test-linux.sh`, `msys2-fetch.py`, `make-test-videos.sh`, `make-test-subtitles.py`, `make-icon.swift`(아이콘을 코드로 그림), `make-icon-assets.sh` |
+| `.github/workflows/` | CI: macOS·Windows 패키지 빌드와 검사, 태그를 push하면 릴리스 |
+| `scripts/` | `build-mac.sh`, `build-windows.sh`, `ci-verify.sh`(CI 검사), `test-linux.sh`, `msys2-fetch.py`, `make-test-videos.sh`, `make-test-subtitles.py`, `make-icon.swift`(아이콘을 코드로 그림), `make-icon-assets.sh` |
 | `docs/` | README에 쓰는 스크린샷 |
 
 `src/app/`:

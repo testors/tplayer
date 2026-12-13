@@ -1,0 +1,107 @@
+name: CI
+
+# Every push builds and checks the macOS and Windows packages. A pushed tag v<version> (the version in
+# CMakeLists.txt) also publishes them as a GitHub release.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    # The oldest Apple Silicon runner: Homebrew's libraries there are built for macOS 15, the oldest
+    # macOS TPlayer supports (build-mac.sh fails when a bundled binary needs a newer one).
+    runs-on: macos-15
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: brew install cmake ninja pkg-config wxwidgets ffmpeg libass
+
+      # Release build, TPlayer.app with the Homebrew libraries and the ffmpeg tool, signed ad hoc, in a zip.
+      - name: Build and package
+        run: scripts/build-mac.sh
+
+      - name: Check
+        run: |
+          cmake --build build --target tplayer-verify
+          scripts/ci-verify.sh build/dist/TPlayer.app/Contents/MacOS/ffmpeg build/tplayer-verify "$RUNNER_TEMP/videos"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TPlayer-macos-arm64
+          path: build/dist/TPlayer-*-macos-*.zip
+          if-no-files-found: error
+
+  windows:
+    # Cross build: llvm-mingw against MSYS2 CLANG64 packages, both downloaded by the script.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config zstd zip
+
+      - name: Build and package
+        run: scripts/build-windows.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TPlayer-windows-x64
+          path: build-windows/TPlayer-*-windows-x64.zip
+          if-no-files-found: error
+
+  # The cross-built package on real Windows: its ffmpeg.exe and tplayer-verify.exe with the bundled DLLs.
+  windows-check:
+    needs: windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: TPlayer-windows-x64
+          path: package
+
+      - name: Check
+        run: |
+          7z x -y -bso0 -opackage package/TPlayer-*-windows-x64.zip
+          scripts/ci-verify.sh package/TPlayer-windows-x64/ffmpeg.exe package/TPlayer-windows-x64/tplayer-verify.exe \
+            "$RUNNER_TEMP/videos"
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, windows, windows-check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag against the version
+        run: |
+          version="$(sed -n 's/^project(TPlayer VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in CMakeLists.txt"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l packages
+          gh release create "$GITHUB_REF_NAME" packages/* --title "TPlayer ${GITHUB_REF_NAME#v}" --generate-notes
