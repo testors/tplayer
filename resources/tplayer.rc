@@ -1,0 +1,5 @@
+// Windows resources of the wxWidgets build: the app icon (first icon = Explorer / taskbar icon), the
+// common controls v6 and per-monitor DPI awareness manifest of wxWidgets.
+AAAA_APPICON ICON "tplayer.ico"
+#define wxUSE_DPI_AWARE_MANIFEST 2
+#include "wx/msw/wx.rc"
