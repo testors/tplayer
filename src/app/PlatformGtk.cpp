@@ -14,6 +14,7 @@
 #include <wx/toplevel.h>
 #include <wx/utils.h>
 
+#include <algorithm>
 #include <fstream>
 #include <string>
 

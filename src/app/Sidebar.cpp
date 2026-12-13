@@ -12,6 +12,7 @@
 #include <wx/textctrl.h>
 
 #include <cmath>
+#include <memory>
 
 #include "Platform.h"
 #include "Theme.h"
