@@ -410,3 +410,8 @@ Apple M4, `--budget-mb 2048 --naive 60`, 소프트웨어 디코딩. 모든 파�
 - Linux 배포 패키지(AppImage/Flatpak) 없음. Windows 패키지는 MSYS2 FFmpeg의 의존성 때문에 큽니다.
 - 플레이리스트 없음, 두 번째 자막 동시 표시 없음, 자막 온라인 검색 없음.
 - 아이디어: 두 영상 A/B 비교(동기 스텝), 프레임 차이(diff) 보기, 픽셀 격자 오버레이, 구간 마커/메모.
+
+## 라이선스
+
+[GNU General Public License v3.0](LICENSE). 배포판에는 GPL로 빌드한 FFmpeg(x264·x265 포함)와 wxWidgets(wxWindows Library Licence),
+libass(ISC) 등이 함께 들어갑니다. `third_party/miniaudio.h`는 퍼블릭 도메인(또는 MIT-0)입니다.
