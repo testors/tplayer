@@ -104,6 +104,8 @@ build/TPlayer 영상.mp4
 scripts/build-appimage.sh     # build/TPlayer-<버전>-linux-<arch>.AppImage (ffmpeg 패키지, dpkg, curl 필요)
 ```
 
+Ubuntu 24.04에는 `libwxgtk-gl3.2-dev`가 없습니다(`libwxgtk3.2-dev`에 들어 있음). 목록에서 빼고 설치합니다.
+
 AppImage는 linuxdeploy와 GTK 플러그인으로 TPlayer, ffmpeg 도구와 둘이 쓰는 라이브러리(기본 시스템 라이브러리 제외)를
 넣고, 그 패키지들의 copyright 파일과 `THIRD-PARTY.txt`를 함께 넣습니다. 빌드한 시스템의 glibc 이상에서 실행됩니다.
 
