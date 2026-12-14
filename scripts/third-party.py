@@ -3,7 +3,8 @@
 license and where to get the source code of exactly that version (GPL: FFmpeg, x264, x265 and others are bundled).
 
   third-party.py homebrew OUT VERSION < lines "bundled-file<TAB>/opt/homebrew/Cellar/<formula>/<version>/..."
-  third-party.py msys2    OUT VERSION MSYS2-ROOT < bundled file names (MSYS2-ROOT/manifest.json from msys2-fetch.py)
+  third-party.py msys2    OUT VERSION MSYS2-ROOT [MANIFEST...] < bundled file names (MSYS2-ROOT/manifest.json from
+                          msys2-fetch.py; each MANIFEST, for what was built here, has the same form plus "source")
   third-party.py debian   OUT VERSION APPDIR < bundled file names, or "name<TAB>path" (looked up with dpkg); also
                           copies each package's copyright file into APPDIR/usr/share/doc
 """
@@ -42,6 +43,8 @@ if mode == "homebrew":
 
 elif mode == "msys2":
     manifest = json.load(open(os.path.join(sys.argv[4], "manifest.json")))
+    for extra in sys.argv[5:]:  # later ones win: a file built here replaces MSYS2's
+        manifest.update(json.load(open(extra)))
     owner = {os.path.basename(f).lower(): n for n, p in manifest.items() for f in p["files"]
              if f.lower().endswith((".dll", ".exe"))}
     for file in lines:
@@ -49,10 +52,10 @@ elif mode == "msys2":
         if not n:
             sys.exit(f"no MSYS2 package has {file}")
         m = manifest[n]
-        add(n, file, version=m["version"], license=m["license"].replace("spdx:", ""), source=[
+        add(n, file, version=m["version"], license=m["license"].replace("spdx:", ""), source=m.get("source") or [
             f"https://repo.msys2.org/mingw/sources/{m['base']}-{m['version'].replace(':', '~')}.src.tar.zst",
             f"build: https://github.com/msys2/MINGW-packages/tree/master/{m['base']}"])
-    builder = "MSYS2 (CLANG64), as MSYS2's binary packages"
+    builder = "MSYS2 (CLANG64), as MSYS2's binary packages, except where a package says otherwise"
 
 elif mode == "debian":
     appdir = sys.argv[4]

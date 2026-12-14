@@ -1,8 +1,9 @@
 #!/bin/bash
 # Cross-builds TPlayer for Windows x64 and packages a portable folder + zip:
-#   llvm-mingw (clang, libc++, UCRT) against MSYS2 CLANG64 binary packages (wxWidgets, FFmpeg, libass).
-#   Output: TPlayer-windows-x64/ and TPlayer-<version>-windows-x64.zip of it, with THIRD-PARTY.txt (the bundled MSYS2
-#   packages, their licenses and sources) in it and next to the zip.
+#   llvm-mingw (clang, libc++, UCRT) against MSYS2 CLANG64 binary packages (wxWidgets, libass, ...) and an FFmpeg
+#   with only what TPlayer uses, built here (scripts/build-ffmpeg-windows.sh).
+#   Output: TPlayer-windows-x64/ and TPlayer-<version>-windows-x64.zip of it, with THIRD-PARTY.txt (the bundled
+#   libraries and programs, their licenses and sources) in it and next to the zip.
 #
 #   scripts/build-windows.sh            on macOS or Linux: downloads the toolchain and packages into
 #                                       build-windows/cross on first use, output in build-windows/
@@ -29,19 +30,24 @@ else
             | tar -xJ -C "$CROSS"
         mv "$CROSS"/llvm-mingw-$LLVM_MINGW-ucrt-$host "$CROSS/llvm-mingw"
     fi
-    if [[ ! -f "$CROSS/msys2/manifest.json" ]]; then
+    # TPlayer's libraries, and those FFmpeg is built against (build-ffmpeg-windows.sh).
+    roots="wxwidgets3.3-msw libass zlib dav1d libx264 x265 svt-av1"
+    if [[ ! -f "$CROSS/msys2/manifest.json" || "$(cat "$CROSS/msys2/roots.txt" 2>/dev/null)" != "$roots" ]]; then
         echo "Downloading MSYS2 packages..."
         rm -rf "$CROSS/msys2" && mkdir -p "$CROSS/msys2"
         python3 "$SRC/scripts/msys2-fetch.py" https://repo.msys2.org/mingw/clang64 "$CROSS/msys2" \
-            mingw-w64-clang-x86_64-wxwidgets3.3-msw mingw-w64-clang-x86_64-ffmpeg mingw-w64-clang-x86_64-libass \
-            mingw-w64-clang-x86_64-zlib mingw-w64-clang-x86_64-curl-winssl > "$CROSS/msys2/packages.txt.tmp"
+            $(for r in $roots; do echo "mingw-w64-clang-x86_64-$r"; done) > "$CROSS/msys2/packages.txt.tmp"
         mv "$CROSS/msys2/packages.txt.tmp" "$CROSS/msys2/packages.txt"
+        echo "$roots" > "$CROSS/msys2/roots.txt"
     fi
 fi
 if [[ ! -f "$CROSS/msys2/manifest.json" ]]; then
     echo "error: $CROSS/msys2/manifest.json missing (rebuild the docker image)" >&2; exit 1
 fi
 export PATH="$CROSS/llvm-mingw/bin:$PATH"
+# FFmpeg (built once, then while nothing changed skipped), laid over the MSYS2 tree as if it were its package.
+"$SRC/scripts/build-ffmpeg-windows.sh" "$CROSS"
+cp -R "$CROSS/ffmpeg/root/clang64/." "$CROSS/msys2/clang64/"
 B="$OUT/build-win"
 cmake -S "$SRC" -B "$B" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$SRC/cmake/mingw-clang64.cmake" \
     -DMSYS2_ROOT="$CROSS/msys2" > "$OUT/cmake-win.log" 2>&1 || { tail -40 "$OUT/cmake-win.log"; exit 1; }
@@ -76,7 +82,8 @@ missing=$(for f in $(find "$PKG" -iname '*.exe' -o -iname '*.dll'); do llvm-objd
 if [[ -n "$missing" ]]; then echo "error: DLLs not packaged: $missing"; exit 1; fi
 cp "$SRC/LICENSE" "$PKG/LICENSE.txt"
 (cd "$PKG" && ls | grep -iE '\.(dll|exe)$' | grep -viE '^(TPlayer|tplayer-verify)\.exe$') \
-    | python3 "$SRC/scripts/third-party.py" msys2 "$PKG/THIRD-PARTY.txt" "$VERSION" "$CROSS/msys2"
+    | python3 "$SRC/scripts/third-party.py" msys2 "$PKG/THIRD-PARTY.txt" "$VERSION" "$CROSS/msys2" \
+        "$CROSS/ffmpeg/manifest.json"
 cp "$PKG/THIRD-PARTY.txt" "$OUT/TPlayer-$VERSION-windows-x64-THIRD-PARTY.txt"
 cat > "$PKG/README.txt" <<TXT
 TPlayer for Windows (x64). Run TPlayer.exe. Encode Videos uses the bundled ffmpeg.exe.

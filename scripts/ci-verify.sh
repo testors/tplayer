@@ -3,6 +3,7 @@
 # as in scripts/make-test-videos.sh) and runs tplayer-verify --quick on them. Also proves that the bundled
 # ffmpeg loads its libraries.
 #   scripts/ci-verify.sh FFMPEG TPLAYER-VERIFY WORK-FOLDER
+#   CI_VERIFY_AV1=1: also an AV1 video (the libsvtav1 encoder, decoded with libdav1d)
 set -euo pipefail
 ffmpeg="$1" verify="$2" dir="$3"
 mkdir -p "$dir"
@@ -13,4 +14,10 @@ ff -f lavfi -i testsrc2=size=1280x720:rate=30 -t 10 -vf "$B" -c:v libx264 -prese
    -pix_fmt yuv420p "$dir/h264_b3.mp4"
 ff -f lavfi -i testsrc2=size=1280x720:rate=30 -t 10 -vf "$B" -c:v libx265 -preset fast -pix_fmt yuv420p10le \
    -x265-params keyint=90:open-gop=1:log-level=error "$dir/hevc10_opengop.mkv"
-"$verify" --quick "$dir/h264_b3.mp4" "$dir/hevc10_opengop.mkv"
+videos=("$dir/h264_b3.mp4" "$dir/hevc10_opengop.mkv")
+if [[ "${CI_VERIFY_AV1:-}" == 1 ]]; then
+    ff -f lavfi -i testsrc2=size=1280x720:rate=30 -t 4 -vf "$B" -c:v libsvtav1 -preset 10 -g 60 -pix_fmt yuv420p \
+       "$dir/av1.mkv"
+    videos+=("$dir/av1.mkv")
+fi
+"$verify" --quick "${videos[@]}"

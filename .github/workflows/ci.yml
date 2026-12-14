@@ -40,7 +40,8 @@ jobs:
           if-no-files-found: error
 
   windows:
-    # Cross build: llvm-mingw against MSYS2 CLANG64 packages, both downloaded by the script.
+    # Cross build: llvm-mingw against MSYS2 CLANG64 packages, both downloaded by the script, and FFmpeg built from
+    # source with only what TPlayer uses (scripts/build-ffmpeg-windows.sh), kept in the cache between runs.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -48,10 +49,30 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config zstd zip
+          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config zstd zip make nasm
+
+      # The latest FFmpeg build; the script builds again when its stamp (script, FFmpeg, compiler and MSYS2
+      # library versions) differs.
+      - name: Restore the FFmpeg build
+        id: ffmpeg-restore
+        uses: actions/cache/restore@v6
+        with:
+          path: build-windows/cross/ffmpeg
+          key: ffmpeg-windows-latest
+          restore-keys: ffmpeg-windows-
 
       - name: Build and package
-        run: scripts/build-windows.sh
+        id: build
+        run: |
+          scripts/build-windows.sh
+          echo "ffmpeg=ffmpeg-windows-$(cat build-windows/cross/ffmpeg/stamp)" >> "$GITHUB_OUTPUT"
+
+      - name: Save the FFmpeg build
+        if: steps.ffmpeg-restore.outputs.cache-matched-key != steps.build.outputs.ffmpeg
+        uses: actions/cache/save@v6
+        with:
+          path: build-windows/cross/ffmpeg
+          key: ${{ steps.build.outputs.ffmpeg }}
 
       - uses: actions/upload-artifact@v7
         with:
@@ -61,7 +82,9 @@ jobs:
             build-windows/TPlayer-*-windows-x64-THIRD-PARTY.txt
           if-no-files-found: error
 
-  # The cross-built package on real Windows: its ffmpeg.exe and tplayer-verify.exe with the bundled DLLs.
+  # The cross-built package on real Windows: its ffmpeg.exe makes the test videos (also AV1 with SVT-AV1, decoded
+  # by libdav1d), tplayer-verify.exe checks them; then TPlayer.exe opens one, steps two frames, captures the video
+  # and quits.
   windows-check:
     needs: windows
     runs-on: windows-latest
@@ -79,8 +102,24 @@ jobs:
       - name: Check
         run: |
           7z x -y -bso0 -opackage package/TPlayer-*-windows-x64.zip
-          scripts/ci-verify.sh package/TPlayer-windows-x64/ffmpeg.exe package/TPlayer-windows-x64/tplayer-verify.exe \
-            "$RUNNER_TEMP/videos"
+          p=package/TPlayer-windows-x64
+          CI_VERIFY_AV1=1 scripts/ci-verify.sh $p/ffmpeg.exe $p/tplayer-verify.exe "$RUNNER_TEMP/videos"
+          out="$(cygpath -m "$RUNNER_TEMP/smoke")"
+          mkdir -p "$out"
+          printf 'indexed\nkey .\nkey .\nwait 0.5\nstate %s/state.txt\nshot %s/shot.png\nquit\n' "$out" "$out" > "$out/script.txt"
+          start=$(date +%s)
+          timeout 120 $p/TPlayer.exe --test --script "$out/script.txt" "$(cygpath -m "$RUNNER_TEMP/videos/h264_b3.mp4")"
+          echo "TPlayer.exe ran $(( $(date +%s) - start )) s"
+          cat "$out/state.txt"
+          grep -q "displayed [0-9]" "$out/state.txt"
+          test -s "$out/shot.png"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-windows
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: ignore
 
   linux:
     # An AppImage from Ubuntu 24.04's packages: runs where glibc is 2.39 or newer.

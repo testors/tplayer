@@ -65,7 +65,7 @@ macOS, Windows, Linux 판 모두 같은 C++·wxWidgets 코드로 빌드하며, �
 `CMakeLists.txt`의 `project(TPlayer VERSION x.y.z)`를 올려 커밋하고 같은 버전의 태그를 push합니다.
 CI(`.github/workflows/ci.yml`)가 push마다 macOS(`macos-15` runner, Homebrew), Windows(Ubuntu에서 크로스 빌드),
 Linux(Ubuntu 24.04, AppImage) 패키지와 각각의 `THIRD-PARTY.txt`를 만들고, 번들된 ffmpeg로 만든 테스트 영상에
-`tplayer-verify --quick`을 돌립니다. Windows 패키지는 실제 Windows runner에서, Linux AppImage는 Xvfb에서 직접 실행해
+`tplayer-verify --quick`을 돌립니다. Windows 패키지는 실제 Windows runner에서, Linux AppImage는 Xvfb에서 앱을 직접 실행해
 영상을 열고 프레임을 넘겨 봅니다. 태그가 `v<버전>`이면 세 패키지를 GitHub 릴리스로 올립니다.
 
 ```bash
@@ -121,8 +121,21 @@ docker run --rm -v $PWD:/src:ro -v $OUT:/out -v $MEDIA:/media:ro tplayer-linux-d
 
 ### Windows
 
-macOS나 Linux에서 x64용으로 크로스 빌드합니다(llvm-mingw + MSYS2 CLANG64 패키지: wxWidgets 3.3, FFmpeg).
-처음 한 번 도구와 패키지를 `build-windows/cross`에 받습니다.
+macOS나 Linux에서 x64용으로 크로스 빌드합니다(llvm-mingw + MSYS2 CLANG64 패키지: wxWidgets 3.3, libass 등).
+처음 한 번 도구와 패키지를 `build-windows/cross`에 받고, FFmpeg를 소스에서 빌드합니다(`nasm`, GNU make 필요).
+
+FFmpeg는 MSYS2 패키지를 쓰지 않고 `scripts/build-ffmpeg-windows.sh`가 TPlayer에 필요한 것만 넣어 빌드합니다.
+MSYS2의 FFmpeg는 외부 라이브러리를 거의 다 넣어 빌드되어 있어서, 그대로 쓰면 TPlayer.exe가 창을 띄우기 전에
+DLL 121개(177MB)를 불러옵니다(지금은 43개, 51MB). 처음 보는 실행 파일을 하나하나 검사하는 백신(Windows Defender)이나
+SmartScreen이 있는 PC에서는 그만큼 첫 실행이 느려질 수 있습니다(v2.0.0에서 첫 실행에 수십 초가 걸린 사례가 있었고,
+CI의 Windows runner에서는 재현되지 않았습니다).
+
+- TPlayer가 쓰는 DLL(LGPL): 내장 디코더·디먹서 전부, libdav1d(AV1), D3D11VA, PNG 인코더(프레임 내보내기),
+  재생 속도용 오디오 필터. 네트워크·장치·그 밖의 외부 라이브러리는 넣지 않습니다.
+- 일괄 인코딩용 `ffmpeg.exe`(GPL): FFmpeg 라이브러리를 실행 파일에 정적으로 넣고 x264·x265·SVT-AV1(MSYS2 DLL)과
+  Media Foundation 인코더를 더합니다. 인코딩할 때만 불러옵니다.
+
+빌드 결과는 `build-windows/cross/ffmpeg`에 두고, 스크립트·FFmpeg·컴파일러·MSYS2 라이브러리 버전이 바뀔 때만 다시 빌드합니다.
 
 ```bash
 scripts/build-windows.sh      # → build-windows/TPlayer-<버전>-windows-x64.zip
@@ -420,7 +433,7 @@ Apple M4, `--budget-mb 2048 --naive 60`, 소프트웨어 디코딩. 모든 파�
 | `docker/` | Linux 빌드·테스트, Windows 크로스 빌드 이미지 |
 | `.github/workflows/` | CI: macOS·Windows 패키지 빌드와 검사, 태그를 push하면 릴리스 |
 | `packaging/linux/` | AppImage의 데스크톱 파일 |
-| `scripts/` | `build-mac.sh`, `build-windows.sh`, `build-appimage.sh`, `third-party.py`(THIRD-PARTY.txt), `ci-verify.sh`(CI 검사), `test-linux.sh`, `msys2-fetch.py`, `make-test-videos.sh`, `make-test-subtitles.py`, `make-icon.swift`(아이콘을 코드로 그림), `make-icon-assets.sh` |
+| `scripts/` | `build-mac.sh`, `build-windows.sh`, `build-ffmpeg-windows.sh`(Windows용 FFmpeg), `build-appimage.sh`, `third-party.py`(THIRD-PARTY.txt), `ci-verify.sh`(CI 검사), `test-linux.sh`, `msys2-fetch.py`, `make-test-videos.sh`, `make-test-subtitles.py`, `make-icon.swift`(아이콘을 코드로 그림), `make-icon-assets.sh` |
 | `docs/` | README에 쓰는 스크린샷 |
 
 `src/app/`:
@@ -446,7 +459,6 @@ Apple M4, `--budget-mb 2048 --naive 60`, 소프트웨어 디코딩. 모든 파�
   마지막 프레임·시크바·아직 읽지 않은 위치로는 인덱싱이 끝난 뒤에 갈 수 있고, 파일에 든 자막도 그때 나타납니다.
 - HDR(PQ/HLG)은 톤매핑 없이 표시합니다.
 - Linux는 x86_64 AppImage만 배포합니다(Flatpak, arm64 없음). Linux 데스크톱에서 직접 써 본 검증은 CI의 Xvfb 실행뿐입니다.
-- Windows 패키지는 MSYS2 FFmpeg의 의존성 때문에 큽니다.
 - 플레이리스트 없음, 두 번째 자막 동시 표시 없음, 자막 온라인 검색 없음.
 - 아이디어: 두 영상 A/B 비교(동기 스텝), 프레임 차이(diff) 보기, 픽셀 격자 오버레이, 구간 마커/메모.
 
