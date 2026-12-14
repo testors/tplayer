@@ -1,9 +1,12 @@
 #!/bin/bash
 # Cross-builds TPlayer for Windows x64 and packages a portable folder + zip:
 #   llvm-mingw (clang, libc++, UCRT) against MSYS2 CLANG64 binary packages (wxWidgets, libass, ...) and an FFmpeg
-#   with only what TPlayer uses, built here (scripts/build-ffmpeg-windows.sh).
-#   Output: TPlayer-windows-x64/ and TPlayer-<version>-windows-x64.zip of it, with THIRD-PARTY.txt (the bundled
-#   libraries and programs, their licenses and sources) in it and next to the zip.
+#   with only what TPlayer uses, built here (scripts/build-ffmpeg-windows.sh), all linked statically: the package
+#   is TPlayer.exe, ffmpeg.exe (Encode Videos) and tplayer-verify.exe, no DLLs. Windows Defender holds each
+#   executable file it has not seen before for seconds when it is first loaded; v2.0.1, with 43 DLLs, took tens of
+#   seconds to show its window the first time (Defender's record: about 3 s for each new DLL).
+#   Output: TPlayer-windows-x64/ and TPlayer-<version>-windows-x64.zip of it, with THIRD-PARTY.txt (the libraries
+#   linked in, their licenses and sources) in it and next to the zip.
 #
 #   scripts/build-windows.sh            on macOS or Linux: downloads the toolchain and packages into
 #                                       build-windows/cross on first use, output in build-windows/
@@ -12,13 +15,13 @@
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(sed -n 's/^project(TPlayer VERSION \([0-9.]*\).*/\1/p' "$SRC/CMakeLists.txt")"
+LLVM_MINGW=20261202   # and in docker/windows-cross.Dockerfile
 if [[ -d /opt/llvm-mingw && -d /opt/msys2 && -d /out ]]; then   # docker image
     CROSS=/opt OUT=/out
 else
     OUT="$SRC/build-windows"
     CROSS="$OUT/cross"
     mkdir -p "$CROSS"
-    LLVM_MINGW=20261202
     if [[ ! -x "$CROSS/llvm-mingw/bin/x86_64-w64-mingw32-clang++" ]]; then
         case "$(uname -s)-$(uname -m)" in
             Darwin-*) host=macos-universal ;;
@@ -58,32 +61,29 @@ BIN="$CROSS/msys2/clang64/bin"
 rm -rf "$PKG" && mkdir -p "$PKG"
 cp "$B/TPlayer.exe" "$B/tplayer-verify.exe" "$PKG/"
 cp "$BIN/ffmpeg.exe" "$PKG/"                 # Encode Videos
-# Every DLL the executables import, recursively, from the MSYS2 tree.
-queue=("$PKG"/*.exe)
-seen=" "
-while ((${#queue[@]})); do
-    f=${queue[0]}; queue=("${queue[@]:1}")
-    for dll in $(llvm-objdump -p "$f" 2>/dev/null | awk '/DLL Name:/ {print $3}'); do
-        key=$(echo "$dll" | tr '[:upper:]' '[:lower:]')
-        [[ "$seen" == *" $key "* ]] && continue
-        seen="$seen$key "
-        src=$(find "$BIN" -maxdepth 1 -iname "$dll" | head -1)
-        [[ -z "$src" ]] && continue   # Windows system DLL
-        cp "$src" "$PKG/"
-        queue+=("$PKG/$(basename "$src")")
-    done
-done
-# Imports that are neither in the package nor Windows system DLLs would make TPlayer.exe fail to start.
-missing=$(for f in $(find "$PKG" -iname '*.exe' -o -iname '*.dll'); do llvm-objdump -p "$f" | awk '/DLL Name:/ {print $3}'; done \
-    | sort -fu | while read -r d; do
-        ls "$PKG" | grep -qix "$d" && continue
-        [[ -n "$(find "$BIN" -maxdepth 1 -iname "$d")" ]] && echo "$d"
-    done)
-if [[ -n "$missing" ]]; then echo "error: DLLs not packaged: $missing"; exit 1; fi
+# Every library is linked in: an import of a DLL from the MSYS2 tree means one was not (the DLL is not packaged).
+dlls=$(for f in "$PKG"/*.exe; do llvm-objdump -p "$f" | awk -v f="${f##*/}" '/DLL Name:/ {print f ": " $3}'; done \
+    | while read -r exe dll; do [[ -n "$(find "$BIN" -maxdepth 1 -iname "$dll")" ]] && echo "$exe $dll"; done || true)
+if [[ -n "$dlls" ]]; then echo "error: DLLs imported, not linked in: $dlls"; exit 1; fi
 cp "$SRC/LICENSE" "$PKG/LICENSE.txt"
-(cd "$PKG" && ls | grep -iE '\.(dll|exe)$' | grep -viE '^(TPlayer|tplayer-verify)\.exe$') \
-    | python3 "$SRC/scripts/third-party.py" msys2 "$PKG/THIRD-PARTY.txt" "$VERSION" "$CROSS/msys2" \
-        "$CROSS/ffmpeg/manifest.json"
+# THIRD-PARTY.txt: the MSYS2 libraries the linker maps show code from, FFmpeg, and the compiler's runtime.
+llvm=$(x86_64-w64-mingw32-clang --version | sed -n 's/.*clang version \([0-9][0-9.]*\).*/\1/p')
+cat > "$B/toolchain.json" <<JSON
+{"llvm-mingw": {"version": "$LLVM_MINGW (LLVM $llvm)",
+  "license": "Apache-2.0 WITH LLVM-exception; mingw-w64 runtime: ZPL-2.1, MIT and public domain",
+  "source": ["https://github.com/mstorsjo/llvm-mingw/releases/tag/$LLVM_MINGW",
+             "the compiler's runtime, in each executable: LLVM's libc++, libc++abi and compiler-rt, the mingw-w64 CRT"],
+  "files": ["<runtime>"]}}
+JSON
+{
+    for exe in TPlayer.exe tplayer-verify.exe ffmpeg.exe; do printf '%s\t<runtime>\n' "$exe"; done
+    for exe in TPlayer.exe tplayer-verify.exe; do
+        python3 "$SRC/scripts/linked-libs.py" "$B/$exe.map" "$CROSS/msys2" | sed "s/^/$exe\t/"
+    done
+    printf 'ffmpeg.exe\tclang64/bin/ffmpeg.exe\n'
+    sed 's/^/ffmpeg.exe\t/' "$CROSS/ffmpeg/ffmpeg.exe.libs"
+} | python3 "$SRC/scripts/third-party.py" msys2 "$PKG/THIRD-PARTY.txt" "$VERSION" "$CROSS/msys2" \
+        "$CROSS/ffmpeg/manifest.json" "$B/toolchain.json"
 cp "$PKG/THIRD-PARTY.txt" "$OUT/TPlayer-$VERSION-windows-x64-THIRD-PARTY.txt"
 cat > "$PKG/README.txt" <<TXT
 TPlayer for Windows (x64). Run TPlayer.exe. Encode Videos uses the bundled ffmpeg.exe.

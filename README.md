@@ -124,16 +124,21 @@ docker run --rm -v $PWD:/src:ro -v $OUT:/out -v $MEDIA:/media:ro tplayer-linux-d
 macOS나 Linux에서 x64용으로 크로스 빌드합니다(llvm-mingw + MSYS2 CLANG64 패키지: wxWidgets 3.3, libass 등).
 처음 한 번 도구와 패키지를 `build-windows/cross`에 받고, FFmpeg를 소스에서 빌드합니다(`nasm`, GNU make 필요).
 
-FFmpeg는 MSYS2 패키지를 쓰지 않고 `scripts/build-ffmpeg-windows.sh`가 TPlayer에 필요한 것만 넣어 빌드합니다.
-MSYS2의 FFmpeg는 외부 라이브러리를 거의 다 넣어 빌드되어 있어서, 그대로 쓰면 TPlayer.exe가 창을 띄우기 전에
-DLL 121개(177MB)를 불러옵니다(지금은 43개, 51MB). 처음 보는 실행 파일을 하나하나 검사하는 백신(Windows Defender)이나
-SmartScreen이 있는 PC에서는 그만큼 첫 실행이 느려질 수 있습니다(v2.0.0에서 첫 실행에 수십 초가 걸린 사례가 있었고,
-CI의 Windows runner에서는 재현되지 않았습니다).
+패키지에는 DLL이 없습니다. 라이브러리(wxWidgets, FFmpeg, libass·FreeType·HarfBuzz, libc++ 등)를 모두
+실행 파일에 정적으로 넣어서, 실행 파일 셋(`TPlayer.exe`, 일괄 인코딩용 `ffmpeg.exe`, `tplayer-verify.exe`)이
+Windows 자체 DLL만 불러옵니다. Windows Defender는 처음 보는 실행 파일을 처음 불러올 때 몇 초씩 붙잡아 두는데,
+DLL 43개를 싣던 v2.0.1은 그 때문에 첫 실행에 창이 뜨기까지 수십 초가 걸렸습니다(Defender 성능 기록에서 처음 보는
+DLL마다 약 3초). `build-windows.sh`는 실행 파일이 MSYS2의 DLL을 하나라도 불러오면 실패합니다.
 
-- TPlayer가 쓰는 DLL(LGPL): 내장 디코더·디먹서 전부, libdav1d(AV1), D3D11VA, PNG 인코더(프레임 내보내기),
+FFmpeg는 MSYS2 패키지를 쓰지 않고 `scripts/build-ffmpeg-windows.sh`가 TPlayer에 필요한 것만 넣어 정적 라이브러리로
+빌드합니다. MSYS2의 FFmpeg는 외부 라이브러리를 거의 다 넣어 빌드되어 있습니다.
+
+- TPlayer가 쓰는 FFmpeg(LGPL): 내장 디코더·디먹서 전부, libdav1d(AV1), D3D11VA, PNG 인코더(프레임 내보내기),
   재생 속도용 오디오 필터. 네트워크·장치·그 밖의 외부 라이브러리는 넣지 않습니다.
-- 일괄 인코딩용 `ffmpeg.exe`(GPL): FFmpeg 라이브러리를 실행 파일에 정적으로 넣고 x264·x265·SVT-AV1(MSYS2 DLL)과
-  Media Foundation 인코더를 더합니다. 인코딩할 때만 불러옵니다.
+- 일괄 인코딩용 `ffmpeg.exe`(GPL): 내장 기능 전부에 x264·x265·SVT-AV1과 Media Foundation 인코더를 더한 파일 하나.
+  인코딩할 때만 실행됩니다.
+
+`THIRD-PARTY.txt`에는 링커 맵(`*.exe.map`)에 코드가 들어간 것으로 나온 라이브러리만 적습니다(`scripts/linked-libs.py`).
 
 빌드 결과는 `build-windows/cross/ffmpeg`에 두고, 스크립트·FFmpeg·컴파일러·MSYS2 라이브러리 버전이 바뀔 때만 다시 빌드합니다.
 
@@ -433,7 +438,7 @@ Apple M4, `--budget-mb 2048 --naive 60`, 소프트웨어 디코딩. 모든 파�
 | `docker/` | Linux 빌드·테스트, Windows 크로스 빌드 이미지 |
 | `.github/workflows/` | CI: macOS·Windows 패키지 빌드와 검사, 태그를 push하면 릴리스 |
 | `packaging/linux/` | AppImage의 데스크톱 파일 |
-| `scripts/` | `build-mac.sh`, `build-windows.sh`, `build-ffmpeg-windows.sh`(Windows용 FFmpeg), `build-appimage.sh`, `third-party.py`(THIRD-PARTY.txt), `ci-verify.sh`(CI 검사), `test-linux.sh`, `msys2-fetch.py`, `make-test-videos.sh`, `make-test-subtitles.py`, `make-icon.swift`(아이콘을 코드로 그림), `make-icon-assets.sh` |
+| `scripts/` | `build-mac.sh`, `build-windows.sh`, `build-ffmpeg-windows.sh`(Windows용 FFmpeg), `build-appimage.sh`, `third-party.py`(THIRD-PARTY.txt), `linked-libs.py`(Windows 링커 맵 → THIRD-PARTY), `ci-verify.sh`(CI 검사), `test-linux.sh`, `msys2-fetch.py`, `make-test-videos.sh`, `make-test-subtitles.py`, `make-icon.swift`(아이콘을 코드로 그림), `make-icon-assets.sh` |
 | `docs/` | README에 쓰는 스크린샷 |
 
 `src/app/`:

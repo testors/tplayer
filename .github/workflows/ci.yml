@@ -106,6 +106,10 @@ jobs:
           CI_VERIFY_AV1=1 scripts/ci-verify.sh $p/ffmpeg.exe $p/tplayer-verify.exe "$RUNNER_TEMP/videos"
           out="$(cygpath -m "$RUNNER_TEMP/smoke")"
           mkdir -p "$out"
+          # Subtitles: libass with the fonts Windows has (DirectWrite), Hangul too.
+          printf '1\n00:00:01,000 --> 00:00:03,000\nTPlayer 자막 subtitles\n\n' > "$out/subs.srt"
+          $p/tplayer-verify.exe --subs "$(cygpath -m "$RUNNER_TEMP/videos/h264_b3.mp4")" "$out/subs.srt" --png "$out/subs"
+          ls "$out/subs"/*.png
           printf 'indexed\nkey .\nkey .\nwait 0.5\nstate %s/state.txt\nshot %s/shot.png\nquit\n' "$out" "$out" > "$out/script.txt"
           start=$(date +%s)
           timeout 120 $p/TPlayer.exe --test --script "$out/script.txt" "$(cygpath -m "$RUNNER_TEMP/videos/h264_b3.mp4")"

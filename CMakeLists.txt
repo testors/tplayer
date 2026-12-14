@@ -22,6 +22,16 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# Windows (the cross build, cmake/mingw-clang64.cmake): every library linked in statically, the C++ runtime too, so
+# the executables need no DLL but Windows' own. Windows Defender holds each executable file it has not seen before
+# for seconds when it is first loaded: v2.0.1, with 43 DLLs, took tens of seconds to show its window the first time.
+if(MINGW AND CMAKE_CROSSCOMPILING AND MSYS2_PREFIX)
+  set(TPLAYER_STATIC_WINDOWS ON)
+  set(CMAKE_FIND_LIBRARY_SUFFIXES .a)   # libass.a, not the import library libass.dll.a
+  set(PKG_CONFIG_ARGN --static)         # and the libraries those need
+  add_link_options(-static)
+endif()
+
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
   libavformat libavcodec libavutil libswscale libswresample libavfilter)
@@ -76,6 +86,10 @@ add_executable(tplayer-verify
   src/verify/SubtitleCheck.cpp
 )
 target_link_libraries(tplayer-verify PRIVATE tcore)
+if(TPLAYER_STATIC_WINDOWS)
+  # A map of where its code comes from: scripts/build-windows.sh lists the libraries in THIRD-PARTY.txt from it.
+  target_link_options(tplayer-verify PRIVATE "-Wl,-Xlink=/map:$<TARGET_FILE:tplayer-verify>.map")
+endif()
 
 # ---- Application (wxWidgets)
 if(TPLAYER_BUILD_APP AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/app/App.cpp)

@@ -2,14 +2,21 @@
 
 if(MINGW AND CMAKE_CROSSCOMPILING AND MSYS2_PREFIX)
   # Windows cross build against MSYS2 packages (cmake/mingw-clang64.cmake): MSYS2's wx-config needs cygpath,
-  # so the flags are taken from the unpacked tree.
+  # so the flags are taken from the unpacked tree. Its static wxWidgets (CMakeLists.txt links Windows statically),
+  # with the image libraries built into wxWidgets and the Windows libraries its wx-config names
+  # (lib/wx/config/msw-unicode-static-*: ldlibs_base, ldlibs_core, ldlibs_gl).
   file(GLOB WX_INCLUDE_DIR LIST_DIRECTORIES true ${MSYS2_PREFIX}/include/wx-3.*)
   list(SORT WX_INCLUDE_DIR)
   list(GET WX_INCLUDE_DIR -1 WX_INCLUDE_DIR)
   string(REGEX MATCH "[0-9]+\\.[0-9]+$" WX_VERSION ${WX_INCLUDE_DIR})
-  set(wxWidgets_INCLUDE_DIRS ${MSYS2_PREFIX}/lib/wx/include/msw-unicode-${WX_VERSION} ${WX_INCLUDE_DIR})
-  set(wxWidgets_DEFINITIONS WXUSINGDLL __WXMSW__)
-  set(wxWidgets_LIBRARIES -L${MSYS2_PREFIX}/lib wx_mswu_gl-${WX_VERSION} wx_mswu_core-${WX_VERSION} wx_baseu-${WX_VERSION})
+  set(wxWidgets_INCLUDE_DIRS ${MSYS2_PREFIX}/lib/wx/include/msw-unicode-static-${WX_VERSION} ${WX_INCLUDE_DIR})
+  set(wxWidgets_DEFINITIONS __WXMSW__)
+  set(wxWidgets_LIBRARIES -L${MSYS2_PREFIX}/lib)
+  foreach(lib _mswu_gl _mswu_core _baseu png jpeg tiff webp webpdemux sharpyuv zlib regexu)
+    list(APPEND wxWidgets_LIBRARIES wx${lib}-${WX_VERSION})
+  endforeach()
+  list(APPEND wxWidgets_LIBRARIES lzma gdiplus msimg32 comdlg32 winspool winmm shell32 shlwapi comctl32 ole32
+    oleaut32 uuid rpcrt4 advapi32 version ws2_32 wininet oleacc uxtheme)
   set(wxWidgets_CXX_FLAGS "")
   message(STATUS "wxWidgets ${WX_VERSION} (MSYS2): ${WX_INCLUDE_DIR}")
 elseif(APPLE)
@@ -83,6 +90,10 @@ if(APPLE)
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
 elseif(WIN32)
   target_link_libraries(TPlayer PRIVATE winmm ole32 shell32 uuid)
+  if(TPLAYER_STATIC_WINDOWS)
+    # A map of where its code comes from: scripts/build-windows.sh lists the libraries in THIRD-PARTY.txt from it.
+    target_link_options(TPlayer PRIVATE "-Wl,-Xlink=/map:$<TARGET_FILE:TPlayer>.map")
+  endif()
 else()
   target_link_libraries(TPlayer PRIVATE PkgConfig::GTK3 ${CMAKE_DL_LIBS})
 endif()

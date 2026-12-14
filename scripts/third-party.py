@@ -3,8 +3,9 @@
 license and where to get the source code of exactly that version (GPL: FFmpeg, x264, x265 and others are bundled).
 
   third-party.py homebrew OUT VERSION < lines "bundled-file<TAB>/opt/homebrew/Cellar/<formula>/<version>/..."
-  third-party.py msys2    OUT VERSION MSYS2-ROOT [MANIFEST...] < bundled file names (MSYS2-ROOT/manifest.json from
-                          msys2-fetch.py; each MANIFEST, for what was built here, has the same form plus "source")
+  third-party.py msys2    OUT VERSION MSYS2-ROOT [MANIFEST...] < lines "bundled-file<TAB>file in it", e.g.
+                          "TPlayer.exe<TAB>clang64/lib/libass.a" (a path in MSYS2-ROOT/manifest.json from
+                          msys2-fetch.py, or in a MANIFEST of the same form plus "source": what was built here)
   third-party.py debian   OUT VERSION APPDIR < bundled file names, or "name<TAB>path" (looked up with dpkg); also
                           copies each package's copyright file into APPDIR/usr/share/doc
 """
@@ -43,14 +44,14 @@ if mode == "homebrew":
 
 elif mode == "msys2":
     manifest = json.load(open(os.path.join(sys.argv[4], "manifest.json")))
-    for extra in sys.argv[5:]:  # later ones win: a file built here replaces MSYS2's
+    for extra in sys.argv[5:]:  # later ones win: what was built here replaces MSYS2's
         manifest.update(json.load(open(extra)))
-    owner = {os.path.basename(f).lower(): n for n, p in manifest.items() for f in p["files"]
-             if f.lower().endswith((".dll", ".exe"))}
-    for file in lines:
-        n = owner.get(file.lower())
+    owner = {f.lower(): n for n, p in manifest.items() for f in p["files"]}
+    for line in lines:
+        file, path = line.split("\t")
+        n = owner.get(path.lower())
         if not n:
-            sys.exit(f"no MSYS2 package has {file}")
+            sys.exit(f"no package has {path} (in {file})")
         m = manifest[n]
         add(n, file, version=m["version"], license=m["license"].replace("spdx:", ""), source=m.get("source") or [
             f"https://repo.msys2.org/mingw/sources/{m['base']}-{m['version'].replace(':', '~')}.src.tar.zst",
@@ -108,11 +109,15 @@ with open(out, "w", newline="\n") as o:
     o.write(f"TPlayer {version}: third-party software in this package\n\n")
     o.write("TPlayer is free software under the GNU General Public License version 3 (LICENSE.txt).\n")
     o.write(f"Its source code: https://github.com/testors/tplayer/tree/v{version}\n\n")
-    o.write(f"This package also contains the libraries and programs below, unmodified, built by {builder}.\n")
-    o.write("For each: package, version, license, the source code of that version, and its files here.\n")
+    if mode == "msys2":
+        o.write(f"Its executables have the libraries below linked in, unmodified, built by {builder}.\n")
+        o.write("For each: package, version, license, the source code of that version, and the executables it is in.\n")
+    else:
+        o.write(f"This package also contains the libraries and programs below, unmodified, built by {builder}.\n")
+        o.write("For each: package, version, license, the source code of that version, and its files here.\n")
     for name, p in sorted(packages.items()):
         o.write(f"\n{name} {p['version']}  ({p['license']})\n")
         for s in p["source"]:
             o.write(f"  {s}\n")
-        o.write("  files: " + ", ".join(sorted(p["files"])) + "\n")
+        o.write(("  in: " if mode == "msys2" else "  files: ") + ", ".join(sorted(p["files"])) + "\n")
 print(f"{out}: {len(packages)} packages")

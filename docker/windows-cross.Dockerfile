@@ -1,5 +1,6 @@
 # Windows x64 cross build: llvm-mingw (clang, libc++, UCRT) + MSYS2 CLANG64 binary packages
-# (wxWidgets 3.3, libass, ...) + FFmpeg built with only what TPlayer uses (scripts/build-ffmpeg-windows.sh).
+# (wxWidgets 3.3, libass, ...) + FFmpeg built with only what TPlayer uses (scripts/build-ffmpeg-windows.sh),
+# linked statically.
 # scripts/build-windows.sh also runs without docker on macOS / Linux.
 #   docker build -f docker/windows-cross.Dockerfile -t tplayer-windows-cross .
 FROM ubuntu:24.04
@@ -16,6 +17,6 @@ RUN mkdir -p /opt/msys2 && python3 /usr/local/bin/msys2-fetch.py https://repo.ms
       mingw-w64-clang-x86_64-wxwidgets3.3-msw mingw-w64-clang-x86_64-libass mingw-w64-clang-x86_64-zlib \
       mingw-w64-clang-x86_64-dav1d mingw-w64-clang-x86_64-libx264 mingw-w64-clang-x86_64-x265 \
       mingw-w64-clang-x86_64-svt-av1 > /opt/msys2/packages.txt
-COPY scripts/build-ffmpeg-windows.sh /usr/local/bin/build-ffmpeg-windows.sh
+COPY scripts/build-ffmpeg-windows.sh scripts/linked-libs.py /usr/local/bin/
 RUN /usr/local/bin/build-ffmpeg-windows.sh /opt
 WORKDIR /src
