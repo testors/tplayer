@@ -48,8 +48,10 @@ wxGraphicsFont makeFont(wxGraphicsContext *gc, double px, FontKind kind, bool bo
 }
 
 wxGraphicsContext *measuringContext() {
-    static std::unique_ptr<wxGraphicsContext> gc(wxGraphicsRenderer::GetDefaultRenderer()->CreateMeasuringContext());
-    return gc.get();
+    // Never deleted: static objects are destroyed after wxWidgets has shut its renderer down (Direct2D / GDI+
+    // on Windows), and deleting a context then crashes TPlayer as it exits. The process's end frees it.
+    static wxGraphicsContext *gc = wxGraphicsRenderer::GetDefaultRenderer()->CreateMeasuringContext();
+    return gc;
 }
 
 double textWidth(wxGraphicsContext *gc, const wxString &s) {
