@@ -6,6 +6,7 @@
 #include <wx/dnd.h>
 #include <wx/filedlg.h>
 #include <wx/menu.h>
+#include <wx/modalhook.h>
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
 #include <wx/textctrl.h>
@@ -170,7 +171,7 @@ PlayerFrame::PlayerFrame(const wxString &path)
         showCenterBox(wxString::Format(utf8("Decoding frame %d…"), focus_ + base()), true);
     });
     spinTimer_.Bind(wxEVT_TIMER, [this](wxTimerEvent &) {
-        centerBox_.spin++;
+        centerBox_.spin = (centerBox_.spin + 1) % 12; // the painter expects 0...11
         centerBox_.setNeedsRender();
         canvas_->refresh();
     });
@@ -259,6 +260,7 @@ void PlayerFrame::buildViews() {
     canvas_->overlayMouse = [this](wxMouseEvent &e, double x, double y) { return overlayMouse(e, x, y); };
     canvas_->onMouseActivity = [this] { mouseActivity(); };
     canvas_->onMouseLeft = [this] { mouseLeftWindow(); };
+    canvas_->onCaptureLost = [this] { mouseCaptureLost(); };
     canvas_->onPointer = [this](std::optional<wxPoint> p) {
         pointerPixel_ = p;
         updatePixelInfo();
@@ -842,6 +844,24 @@ void PlayerFrame::mouseActivity() {
 
 void PlayerFrame::mouseLeftWindow() { hideTimer_.StartOnce(400); }
 
+void PlayerFrame::mouseCaptureLost() {
+    // No button-up follows: end the press here, or the next mouse moves would go on seeking, moving
+    // the controller or selecting. A seek bar drag ends as if released (playing again if it was).
+    if (closing_->load()) return;
+    jumpSelecting_ = false;
+    oscPressed_ = OscOverlay::Part::None;
+    osc_.pressed = OscOverlay::Part::None;
+    oscDragging_ = oscDragMoved_ = false;
+    if (scrubResumeRate_) {
+        double r = *scrubResumeRate_;
+        scrubResumeRate_.reset();
+        play(r);
+    }
+    osc_.setNeedsRender();
+    canvas_->refresh();
+    restartHideTimer();
+}
+
 void PlayerFrame::restartHideTimer() {
     hideTimer_.Stop();
     double d = Settings::shared().controlsHideDelay();
@@ -1098,12 +1118,14 @@ bool PlayerFrame::notIndexedYet(double t) {
 }
 
 void PlayerFrame::loadFailed(const wxString &message) {
+    if (closing_->load()) return;
     loadingTimer_.Stop();
     loadingBox_.setOpacity(0);
     canvas_->refresh();
     if (App::get().testMode) wxLogMessage("TPlayer: %s", message);
     else wxMessageBox(message, "TPlayer", wxOK | wxICON_ERROR, this);
-    Close();
+    // Not vetoable: another window's message may still be up (several files failing at once).
+    Close(true);
 }
 
 void PlayerFrame::didLoad(std::shared_ptr<VideoSource> src, std::shared_ptr<const MediaIndex> idx,
@@ -2153,6 +2175,14 @@ void PlayerFrame::togglePinOSD() {
 }
 
 void PlayerFrame::onClose(wxCloseEvent &e) {
+#if wxCHECK_VERSION(3, 3, 0)
+    // wxWidgets 3.3's default handler refuses the close while an app-modal dialog is up: find that
+    // out first, so that a window which stays open keeps its engine.
+    if (e.CanVeto() && wxModalDialogHook::GetOpenCount() > 0) {
+        e.Veto();
+        return;
+    }
+#endif
     teardown();
     App::get().playerClosed(this);
     e.Skip(); // destroys the window
@@ -2162,6 +2192,8 @@ void PlayerFrame::teardown() {
     if (closing_->exchange(true)) return;
     // Calls already queued (CallAfter, a menu pick) may still arrive: nothing plays any more.
     playing_ = false;
+    // Closed during a drag (a key while the button is down): a window must not go with the capture.
+    if (wxWindow *w = canvas_ ? canvas_->widget() : nullptr; w && w->HasCapture()) w->ReleaseMouse();
     changeSearch_.reset();
     if (settingsListener_) Settings::shared().removeListener(settingsListener_);
     settingsListener_ = 0;
@@ -2618,6 +2650,12 @@ bool PlayerFrame::matchesPreferredLanguage(const SubtitleOption &o) const {
 }
 
 void PlayerFrame::selectDefaultSubtitle() {
+    // Options that arrive later (subtitle files, the file's own tracks once indexed) never override a
+    // track the user picked, nor "Off".
+    if (subtitleChosen_) {
+        updateSubtitleInfo();
+        return;
+    }
     // IINA / mpv like: an external file named after the video wins (in the user's language first), then
     // an embedded track flagged default or forced, then one in the user's language.
     auto opts = subtitleOptions();
@@ -2654,6 +2692,8 @@ wxString PlayerFrame::subtitleTitle(const SubtitleOption &o) const {
 }
 
 void PlayerFrame::selectSubtitle(int i, bool announce) {
+    // Announced picks are the user's (menu, keys, sidebar, a dropped file); the automatic one is silent.
+    if (announce) subtitleChosen_ = true;
     int gen = ++subtitleGeneration_;
     auto opts = subtitleOptions();
     subtitleSelection_ = i >= 0 && i < int(opts.size()) ? i : -1;

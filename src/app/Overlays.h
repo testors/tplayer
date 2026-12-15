@@ -112,7 +112,11 @@ protected:
     void paint(wxGraphicsContext *gc, double w, double h) override;
 
 private:
+    static constexpr double kMinSpeedWidth = 54;
     RectD localRect(Part p) const;
+    /// Right edge of the speed button, and the room between it and the transport buttons (local DIP).
+    double speedRight() const;
+    double speedRoom() const;
 };
 
 // MARK: OSD

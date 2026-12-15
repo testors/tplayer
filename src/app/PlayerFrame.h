@@ -133,6 +133,7 @@ private:
     // Controls visibility
     void mouseActivity();
     void mouseLeftWindow();
+    void mouseCaptureLost();
     void restartHideTimer();
     void autoHide();
     void setControlsVisible(bool v);
@@ -332,6 +333,8 @@ private:
     std::vector<std::shared_ptr<SubtitleSource>> subtitleSources_;
     std::shared_ptr<SubtitleTrack> subtitleTrack_;
     int subtitleSelection_ = -1;
+    /// The user picked a track (or Off): automatic choices no longer change the selection.
+    bool subtitleChosen_ = false;
     int subtitleGeneration_ = 0;
     bool subtitlesVisible_ = true;
     double subtitleDelay_ = 0;

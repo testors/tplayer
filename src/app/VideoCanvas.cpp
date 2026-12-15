@@ -265,6 +265,7 @@ VideoCanvas::VideoCanvas(wxWindow *parent) {
     widget_->Bind(wxEVT_MOUSE_CAPTURE_LOST, [this](wxMouseCaptureLostEvent &) {
         pressed_ = false;
         overlayDrag_ = false;
+        if (onCaptureLost) onCaptureLost();
     });
     animTimer_.Bind(wxEVT_TIMER, [this](wxTimerEvent &) {
         if (!animate()) animTimer_.Stop();

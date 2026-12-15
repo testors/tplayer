@@ -84,6 +84,8 @@ public:
     std::function<bool(wxMouseEvent &, double, double)> overlayMouse;
     std::function<void()> onMouseActivity;
     std::function<void()> onMouseLeft;
+    /// The system took the mouse away during a press (no button-up follows).
+    std::function<void()> onCaptureLost;
     std::function<void(std::optional<wxPoint>)> onPointer;
     std::function<void()> onZoomChanged;
     std::function<void()> onCanvasChanged;

@@ -220,15 +220,18 @@ static int retry_alignment(VDDecoder *d) {
 }
 
 static int packet_matches(VDDecoder *d, const AVPacket *p) {
-    if (d->want_pts != AV_NOPTS_VALUE) return p->pts == d->want_pts;
-    return p->dts == d->want_dts;
+    if (d->want_pts == AV_NOPTS_VALUE) return p->dts == d->want_dts;
+    if (p->pts != AV_NOPTS_VALUE) return p->pts == d->want_pts;
+    // A packet without pts (AVI, ...): the index keys such a keyframe by its dts, so compare that.
+    return d->want_dts != AV_NOPTS_VALUE && p->dts == d->want_dts;
 }
 
 static int packet_after_target(VDDecoder *d, const AVPacket *p) {
     if (d->no_overshoot) return 0;
     // Every packet that precedes a keyframe in decode order is presented before it, so a packet
-    // with a later pts means the demuxer positioned us past the keyframe.
-    if (d->want_pts != AV_NOPTS_VALUE) return p->pts != AV_NOPTS_VALUE && p->pts > d->want_pts;
+    // with a later pts means the demuxer positioned us past the keyframe. Without a pts, a later
+    // dts (decode order) says the same.
+    if (d->want_pts != AV_NOPTS_VALUE && p->pts != AV_NOPTS_VALUE) return p->pts > d->want_pts;
     return d->want_dts != AV_NOPTS_VALUE && p->dts != AV_NOPTS_VALUE && p->dts > d->want_dts;
 }
 

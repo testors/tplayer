@@ -146,7 +146,8 @@ std::optional<int> MediaIndex::frameIndex(int64_t pos, int64_t p) const {
 }
 
 std::optional<int> MediaIndex::frameIndexForPts(int64_t p) const {
-    if (pts.empty()) return std::nullopt;
+    // A frame without any timestamp is not "nearest" to anything (and p - INT64_MIN overflows).
+    if (pts.empty() || p == kNoPts) return std::nullopt;
     int i = lowerBound(pts, p);
     if (i < int(pts.size()) && pts[i] == p) return i;
     int best = -1;
@@ -163,7 +164,7 @@ std::optional<int> MediaIndex::frameIndexForPts(int64_t p) const {
     int64_t prevGap = best > 0 ? pts[best] - pts[best - 1] : INT64_MAX;
     int64_t nextGap = best + 1 < int(pts.size()) ? pts[best + 1] - pts[best] : INT64_MAX;
     int64_t gap = std::min(prevGap, nextGap);
-    if (gap != INT64_MAX && bestDist * 2 < gap) return best;
+    if (gap != INT64_MAX && bestDist < gap - bestDist) return best; // closer than half a frame
     return std::nullopt;
 }
 

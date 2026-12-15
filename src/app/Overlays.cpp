@@ -217,7 +217,7 @@ bool OscOverlay::isPartVisible(Part p) const {
     double w = rect.w;
     switch (p) {
     case Part::Volume: return w >= 470;
-    case Part::Speed: return w >= 420;
+    case Part::Speed: return w >= 420 && speedRoom() >= kMinSpeedWidth;
     case Part::PrevKey: case Part::NextKey: return w >= 380;
     case Part::Sidebar: return w >= 340;
     case Part::None: return false;
@@ -261,12 +261,11 @@ RectD OscOverlay::localRect(Part p) const {
         return button(Part::Sidebar, f.x - 10 - (glyphSize(Part::Sidebar) + 8));
     }
     case Part::Speed: {
-        double rx = isPartVisible(Part::Sidebar) ? localRect(Part::Sidebar).x - 6 : localRect(Part::FullScreen).x - 10;
-        // Grows with its text ("0.0625× ◀").
-        double sw = std::max(54.0, std::ceil(measureText(speedText(speed), 12, FontKind::Mono, true).x) + 12);
-        RectD last = localRect(isPartVisible(Part::NextKey) ? Part::NextKey : Part::Next);
-        sw = std::max(54.0, std::min(sw, rx - last.right() - 6)); // never over the transport buttons
-        return {rx - sw, top + (rowH - 24) / 2, sw, 24};
+        // Grows with its text ("0.0625× ◀"), never over the transport buttons (isPartVisible hides it
+        // when even the narrowest button does not fit).
+        double sw = std::max(kMinSpeedWidth, std::ceil(measureText(speedText(speed), 12, FontKind::Mono, true).x) + 12);
+        sw = std::min(sw, speedRoom());
+        return {speedRight() - sw, top + (rowH - 24) / 2, sw, 24};
     }
     case Part::LeftLabel: case Part::RightLabel: case Part::SeekBar: {
         double lw = w < 400 ? 80 : 92, by = h - 6 - 22;
@@ -278,6 +277,15 @@ RectD OscOverlay::localRect(Part p) const {
     case Part::None: return {};
     }
     return {};
+}
+
+double OscOverlay::speedRight() const {
+    return isPartVisible(Part::Sidebar) ? localRect(Part::Sidebar).x - 6 : localRect(Part::FullScreen).x - 10;
+}
+
+double OscOverlay::speedRoom() const {
+    RectD last = localRect(isPartVisible(Part::NextKey) ? Part::NextKey : Part::Next);
+    return speedRight() - last.right() - 6;
 }
 
 RectD OscOverlay::partRect(Part p) const {
