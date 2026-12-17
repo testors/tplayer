@@ -281,7 +281,7 @@ SettingsDialog::SettingsDialog(wxWindow *parent)
     noteRow("e.g. movie.srt, movie.ko.smi, Subs/… next to movie.mkv");
     row("Subtitle size:", subSize_);
 #if defined(__WXMSW__)
-    explorer_ = new wxCheckBox(this, wxID_ANY, utf8("Explorer menu \"TPlayer로 인코딩\" for videos and folders"));
+    explorer_ = new wxCheckBox(this, wxID_ANY, utf8("Explorer menu \"Encode with TPlayer\" for videos and folders"));
     explorer_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) { platform::setExplorerMenu(explorer_->GetValue()); });
     grid->AddSpacer(0);
     grid->Add(explorer_, 0);

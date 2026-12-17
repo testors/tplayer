@@ -276,7 +276,7 @@ void setExplorerMenu(bool on) {
             continue;
         }
         k.Create();
-        k.SetValue(wxString(), wxString::FromUTF8("TPlayer로 인코딩"));
+        k.SetValue(wxString(), wxString::FromUTF8("Encode with TPlayer"));
         k.SetValue("Icon", exe);
         k.SetValue("MultiSelectModel", "Player");
         wxRegKey cmd(wxRegKey::HKCU, wxString(path) + "\\command");

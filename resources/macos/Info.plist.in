@@ -21,7 +21,7 @@
     <key>NSServices</key>
     <array>
         <dict>
-            <key>NSMenuItem</key><dict><key>default</key><string>TPlayer로 인코딩</string></dict>
+            <key>NSMenuItem</key><dict><key>default</key><string>Encode with TPlayer</string></dict>
             <key>NSMessage</key><string>encodeFiles</string>
             <key>NSPortName</key><string>TPlayer</string>
             <key>NSRequiredContext</key><dict/>

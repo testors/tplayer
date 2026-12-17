@@ -301,8 +301,8 @@ Converts many videos at once to a format that is good for analysis (for example 
 
 | Where | How |
 |---|---|
-| macOS Finder | Select video files or folders and right-click → **Services → TPlayer로 인코딩** ("Encode with TPlayer") |
-| Windows Explorer | Right-click → **TPlayer로 인코딩** (turn it on in Settings; registered in the user registry, HKCU). Selecting several files gathers them into one window. |
+| macOS Finder | Select video files or folders and right-click → **Services → Encode with TPlayer** |
+| Windows Explorer | Right-click → **Encode with TPlayer** (turn it on in Settings; registered in the user registry, HKCU). Selecting several files gathers them into one window. |
 | In the app | **File → Encode This Video…** / **Encode Videos…** |
 | Command line | `TPlayer --encode FILES/FOLDERS...` |
 

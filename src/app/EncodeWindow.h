@@ -1,5 +1,5 @@
 #pragma once
-// "Encode Videos" window: opened from the Finder (Services ▸ TPlayer로 인코딩), the Explorer context
+// "Encode Videos" window: opened from the Finder (Services ▸ Encode with TPlayer), the Explorer context
 // menu, File ▸ Encode Videos… or File ▸ Encode This Video…. Pick options, choose the output folder,
 // watch progress, open the results.
 

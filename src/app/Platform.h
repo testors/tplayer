@@ -110,7 +110,7 @@ struct AccessibleItem {
 void setAccessibleItems(wxWindow *w, std::vector<AccessibleItem> items);
 
 #if defined(_WIN32)
-/// Explorer context menu "TPlayer로 인코딩" for videos and folders (per user, HKCU).
+/// Explorer context menu "Encode with TPlayer" for videos and folders (per user, HKCU).
 bool explorerMenuInstalled();
 void setExplorerMenu(bool on);
 #endif
