@@ -1,97 +1,103 @@
 <p align="center">
-  <img src="resources/icons/tplayer.png" width="128" height="128" alt="TPlayer 아이콘">
+  <img src="resources/icons/tplayer.png" width="128" height="128" alt="TPlayer icon">
 </p>
 
 <h1 align="center">TPlayer</h1>
 
-<p align="center">macOS · Windows · Linux 프레임 단위 분석용 비디오 플레이어</p>
+<p align="center">A video player for frame-by-frame analysis on macOS · Windows · Linux</p>
 
 <p align="center">
-  <img src="docs/screenshot.webp" width="840" alt="TPlayer 화면: 노을 풍경 영상을 130번 프레임에 멈추고 프레임 OSD, 하단 컨트롤러, 프레임 정보 사이드바를 띄운 모습">
+  <img src="docs/screenshot.webp" width="840" alt="TPlayer paused at frame 130 of a sunset landscape video, with the frame OSD, the bottom controller and the frame info sidebar shown">
 </p>
 
 <p align="center">
-  <a href="#주요-기능">주요 기능</a> ·
-  <a href="#내려받기">내려받기</a> ·
-  <a href="#빌드">빌드</a> ·
-  <a href="#화면과-조작">화면과 조작</a> ·
-  <a href="#단축키">단축키</a> ·
-  <a href="#동작-방식">동작 방식</a> ·
-  <a href="#검증-도구">검증 도구</a> ·
-  <a href="#저장소-구성">저장소 구성</a>
+  <a href="#features">Features</a> ·
+  <a href="#download">Download</a> ·
+  <a href="#building">Building</a> ·
+  <a href="#window-and-controls">Window and controls</a> ·
+  <a href="#keyboard-shortcuts">Shortcuts</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#verification-tool">Verification</a> ·
+  <a href="#repository-layout">Repository layout</a>
 </p>
 
-한 프레임씩 앞/뒤로 정확하고 빠르게 넘겨 보는 데 특화된 멀티플랫폼 비디오 플레이어입니다.
-일반 플레이어(IINA, mpv 등)에서 겪는 두 가지 문제를 겨냥했습니다.
+TPlayer is a cross-platform video player built for stepping one frame at a time, forward and backward, exactly and fast.
+It targets two problems you run into with ordinary players (IINA, mpv and others).
 
-| 문제 | 일반 플레이어 | TPlayer |
+| Problem | Ordinary players | TPlayer |
 |---|---|---|
-| 키프레임이 아닌 위치로 이동하면 근처 키프레임으로 튀거나 화면이 안 바뀜 | 시간 기반 seek, 키프레임 단위 스냅 | 모든 패킷을 스캔해 **정확한 프레임 번호 인덱스**를 만들고, 프레임 번호로만 이동 |
-| 뒤로 한 프레임 갈 때 랙 | 매번 “이전 키프레임으로 seek → N-1까지 디코드 → 나머지 버림” (GOP 길이에 비례) | 한 번 디코드한 GOP의 **모든 프레임을 캐시**, 진행 방향의 이전 GOP를 **미리 디코드** |
+| Moving to a position that is not a keyframe jumps to a nearby keyframe, or the picture does not change | Time-based seeking that snaps to keyframes | Scans every packet to build an **exact frame-number index**, and moves by frame number only |
+| Stepping back one frame lags | Every step does "seek to the previous keyframe → decode up to N-1 → throw the rest away" (cost grows with GOP length) | **Caches every frame** of a GOP once it is decoded, and **decodes the previous GOP ahead** in the direction you are moving |
 
-macOS, Windows, Linux 판 모두 같은 C++·wxWidgets 코드로 빌드하며, 같은 영상이면 플랫폼과 무관하게
-**모든 프레임의 그림이 동일**합니다.
+The macOS, Windows and Linux versions all build from the same C++ and wxWidgets code, and for a given video
+**every frame shows the same picture** on every platform.
 
-## 주요 기능
+## Features
 
-- **정확한 프레임 이동**: 프레임 번호를 시간에서 계산하지 않고 인덱스로 찾습니다. VFR, edit list(트림된 MP4),
-  open GOP, pts 중복 파일에서도 정확합니다.
-- **빠른 역방향 스텝**: 한 번 디코드한 GOP는 앞/뒤 모두 즉시 표시합니다. 키를 누르고 있어도 화면에 표시된 뒤에만
-  다음 프레임으로 가므로 건너뛰는 프레임이 없습니다.
-- **그림 단위 이동**: 2코마·3코마 애니메이션에서 같은 그림이 반복되는 프레임을 건너뛰고 다음/이전 그림으로 갑니다.
-- **프레임 정보 사이드바**: 픽처 타입(I/P/B), pts, 프레임 간격, 패킷 크기·위치, 마우스 아래 픽셀의
-  **디코더 출력 원본 값**(Y/Cb/Cr), 자막 큐가 보이는 프레임 범위, 캐시 상태, 파일/스트림 정보.
-- **픽셀 그대로 확대**: 1×–8× nearest-neighbor 확대, 포인터 기준 확대·축소, 창을 영상의 50%/100%/200% 크기로 맞추기.
-- **프레임 내보내기**: 현재 프레임 이미지·정보 복사, PNG 저장(10-bit 원본은 16-bit PNG).
-- **오디오**: 0.25×–4× 피치 보정 배속, 영상 기준 샘플 단위 싱크, 출력 장치 지연 반영, 0.1초 단위 싱크 보정.
-- **자막**: IINA·mpv와 같은 libass 렌더링, SRT·ASS·SMI·WebVTT·PGS·VobSub 등, 문자 인코딩 자동 감지, 프레임 정확 표시.
-- **일괄 인코딩**: H.264·HEVC·AV1·ProRes·PNG 시퀀스, all-intra 옵션. 원본의 모든 프레임과 타임스탬프를 그대로 보존합니다.
+- **Exact frame navigation**: frames are looked up in the index, never computed from time. This stays exact with VFR,
+  edit lists (trimmed MP4), open GOP and files with duplicate pts.
+- **Fast backward stepping**: once a GOP is decoded, every frame in it shows instantly in either direction. Holding a key
+  only moves on after the current frame has been shown, so no frame is ever skipped.
+- **Step by drawing**: in animation on twos and threes, skips the frames that repeat the same drawing and goes to the next or
+  previous drawing.
+- **Frame info sidebar**: picture type (I/P/B), pts, frame interval, packet size and position, the **raw decoder output values**
+  (Y/Cb/Cr) of the pixel under the mouse, the range of frames a subtitle cue is shown on, cache state, file and stream info.
+- **Pixel-exact zoom**: 1×–8× nearest-neighbor zoom, zooming around the pointer, and sizing the window to 50%/100%/200% of the video.
+- **Frame export**: copy the current frame's image or info, save as PNG (16-bit PNG for 10-bit sources).
+- **Audio**: pitch-corrected 0.25×–4× speed, sample-accurate sync to the video, output device latency compensation,
+  audio delay adjustment in 0.1 s steps.
+- **Subtitles**: the same libass rendering as IINA and mpv; SRT, ASS, SMI, WebVTT, PGS, VobSub and more; automatic
+  character encoding detection; frame-accurate display.
+- **Batch encoding**: H.264, HEVC, AV1, ProRes and PNG sequences, with an all-intra option. Every frame and timestamp of the
+  source is preserved.
 
-## 내려받기
+## Download
 
-[Releases](https://github.com/testors/tplayer/releases)에서 운영체제에 맞는 파일을 받습니다. 코드 서명을 하지 않은 판이라 처음 실행할 때 운영체제가 경고합니다.
+Get the file for your operating system from [Releases](https://github.com/testors/tplayer/releases). The builds are not
+code-signed, so the operating system warns you the first time you run TPlayer.
 
-| 운영체제 | 파일 | 설치와 첫 실행 |
+| OS | File | Installing and first run |
 | --- | --- | --- |
-| macOS 15 이상 (Apple Silicon) | `TPlayer-<버전>-macos-arm64.zip` | 압축을 풀어 `TPlayer.app`을 응용 프로그램 폴더로 옮깁니다. 열리지 않으면 시스템 설정 → 개인정보 보호 및 보안에서 "그래도 열기"를 누릅니다. |
-| Windows 10 이상 (x64) | `TPlayer-<버전>-windows-x64.zip` | 압축을 풀고 `TPlayer.exe`를 실행합니다(설치 없음). "Windows의 PC 보호" 창이 뜨면 "추가 정보" → "실행"을 누릅니다. |
-| Linux (x86_64) | `TPlayer-<버전>-linux-x86_64.AppImage` | `chmod +x`로 실행 권한을 주고 실행합니다. Ubuntu 24.04 이후처럼 glibc 2.39 이상인 배포판에서 동작합니다. FUSE가 없으면 `--appimage-extract-and-run`을 붙입니다. |
+| macOS 15 or later (Apple Silicon) | `TPlayer-<version>-macos-arm64.zip` | Unzip it and move `TPlayer.app` to Applications. If it will not open, click "Open Anyway" in System Settings → Privacy & Security. |
+| Windows 10 or later (x64) | `TPlayer-<version>-windows-x64.zip` | Unzip it and run `TPlayer.exe` (no installer). If a "Windows protected your PC" window appears, click "More info" → "Run anyway". |
+| Linux (x86_64) | `TPlayer-<version>-linux-x86_64.AppImage` | Make it executable with `chmod +x` and run it. Works on distributions with glibc 2.39 or later, such as Ubuntu 24.04 and newer. Without FUSE, add `--appimage-extract-and-run`. |
 
-일괄 인코딩용 ffmpeg가 함께 들어 있습니다. 함께 들어간 라이브러리와 프로그램의 버전, 라이선스, 그 버전의 소스 위치는
-각 파일의 `…-THIRD-PARTY.txt`에 있습니다(패키지 안에도 `THIRD-PARTY.txt`로 들어 있음).
+Each package includes ffmpeg for batch encoding. The versions, licenses and source locations of the bundled libraries and
+programs are listed in each package's `…-THIRD-PARTY.txt` (also included inside the package as `THIRD-PARTY.txt`).
 
-### 릴리스 만들기
+### Making a release
 
-`CMakeLists.txt`의 `project(TPlayer VERSION x.y.z)`를 올려 커밋하고 같은 버전의 태그를 push합니다.
-CI(`.github/workflows/ci.yml`)가 push마다 macOS(`macos-15` runner, Homebrew), Windows(Ubuntu에서 크로스 빌드),
-Linux(Ubuntu 24.04, AppImage) 패키지와 각각의 `THIRD-PARTY.txt`를 만들고, 번들된 ffmpeg로 만든 테스트 영상에
-`tplayer-verify --quick`을 돌립니다. Windows 패키지는 실제 Windows runner에서, Linux AppImage는 Xvfb에서 앱을 직접 실행해
-영상을 열고 프레임을 넘겨 봅니다. 태그가 `v<버전>`이면 세 패키지를 GitHub 릴리스로 올립니다.
+Bump `project(TPlayer VERSION x.y.z)` in `CMakeLists.txt`, commit, and push a tag with the same version.
+On every push, CI (`.github/workflows/ci.yml`) builds the macOS (`macos-15` runner, Homebrew), Windows (cross-built on Ubuntu)
+and Linux (Ubuntu 24.04, AppImage) packages and their `THIRD-PARTY.txt` files, and runs `tplayer-verify --quick` on test videos
+made with the bundled ffmpeg. The Windows package is launched on a real Windows runner and the Linux AppImage under Xvfb;
+each opens a video and steps through frames. When the tag is `v<version>`, the three packages are uploaded as a GitHub release.
 
 ```bash
 git tag v2.0.0 && git push origin v2.0.0
 ```
 
-## 빌드
+## Building
 
-필요한 것: CMake 3.21 이상, Ninja, wxWidgets 3.2 이상(core, base, gl; 3.3 권장), OpenGL,
-FFmpeg(avformat avcodec avutil swscale swresample avfilter), libass, zlib, pkg-config. Linux는 GTK 3 개발 패키지도 필요합니다.
+Requirements: CMake 3.21 or later, Ninja, wxWidgets 3.2 or later (core, base, gl; 3.3 recommended), OpenGL,
+FFmpeg (avformat avcodec avutil swscale swresample avfilter), libass, zlib, pkg-config. Linux also needs the GTK 3 development packages.
 
 ### macOS
 
 ```bash
 brew install cmake ninja wxwidgets ffmpeg libass pkg-config
 cmake -S . -B build -G Ninja && cmake --build build
-open build/TPlayer.app        # 개발용 (Homebrew 라이브러리에 링크)
-scripts/build-mac.sh          # build/dist/TPlayer.app: wxWidgets·FFmpeg·ffmpeg 도구를 넣은 단독 실행 앱
-                              #   + build/dist/TPlayer-<버전>-macos-arm64.zip
+open build/TPlayer.app        # for development (links to the Homebrew libraries)
+scripts/build-mac.sh          # build/dist/TPlayer.app: a self-contained app with wxWidgets, FFmpeg and the ffmpeg tool
+                              #   + build/dist/TPlayer-<version>-macos-arm64.zip
 ```
 
-TPlayer는 macOS 15 이상을 대상으로 빌드합니다(`CMAKE_OSX_DEPLOYMENT_TARGET`, Info.plist의 `LSMinimumSystemVersion`).
-Homebrew 라이브러리는 설치한 맥의 macOS 버전용이라, 그보다 새 macOS에서 만든 번들은 그 버전 이상에서만 실행됩니다.
-`build-mac.sh`가 번들의 모든 바이너리를 검사해 Info.plist의 최소 버전을 실제 값으로 고치고 경고합니다(CI에서는 오류).
+TPlayer targets macOS 15 or later (`CMAKE_OSX_DEPLOYMENT_TARGET`, `LSMinimumSystemVersion` in Info.plist).
+Homebrew libraries are built for the macOS version of the Mac they were installed on, so a bundle made on a newer macOS
+only runs on that version or later. `build-mac.sh` checks every binary in the bundle, sets the minimum version in
+Info.plist to the real value, and warns about it (an error in CI).
 
-번들 ID는 `local.tplayer.TPlayer`입니다(CMake 옵션 `TPLAYER_BUNDLE_ID`로 변경).
+The bundle ID is `local.tplayer.TPlayer` (change it with the CMake option `TPLAYER_BUNDLE_ID`).
 
 ### Linux (Debian/Ubuntu)
 
@@ -100,302 +106,317 @@ sudo apt install cmake ninja-build pkg-config libwxgtk3.2-dev libwxgtk-gl3.2-dev
     libgl-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev \
     libass-dev zlib1g-dev libasound2-dev libpulse-dev
 cmake -S . -B build -G Ninja && cmake --build build
-build/TPlayer 영상.mp4
-scripts/build-appimage.sh     # build/TPlayer-<버전>-linux-<arch>.AppImage (ffmpeg 패키지, dpkg, curl 필요)
+build/TPlayer video.mp4
+scripts/build-appimage.sh     # build/TPlayer-<version>-linux-<arch>.AppImage (needs the ffmpeg package, dpkg, curl)
 ```
 
-Ubuntu 24.04에는 `libwxgtk-gl3.2-dev`가 없습니다(`libwxgtk3.2-dev`에 들어 있음). 목록에서 빼고 설치합니다.
+Ubuntu 24.04 has no `libwxgtk-gl3.2-dev` (it is part of `libwxgtk3.2-dev`). Leave it out of the list.
 
-AppImage는 linuxdeploy와 GTK 플러그인으로 TPlayer, ffmpeg 도구와 둘이 쓰는 라이브러리(기본 시스템 라이브러리 제외)를
-넣고, 그 패키지들의 copyright 파일과 `THIRD-PARTY.txt`를 함께 넣습니다. 빌드한 시스템의 glibc 이상에서 실행됩니다.
+The AppImage uses linuxdeploy and its GTK plugin to bundle TPlayer, the ffmpeg tool and the libraries both use (except the
+base system libraries), together with those packages' copyright files and `THIRD-PARTY.txt`. It runs on the glibc of the
+build system or later.
 
-컨테이너(Debian trixie: wxWidgets 3.2, FFmpeg 7.1)에서 빌드하고, 검증 도구를 돌린 뒤 Xvfb에서 앱을 자동 실행해
-스크린샷까지 찍을 수 있습니다.
+You can build in a container (Debian trixie: wxWidgets 3.2, FFmpeg 7.1), run the verification tool, then launch the app
+automatically under Xvfb and take screenshots.
 
 ```bash
 docker build -f docker/linux-dev.Dockerfile -t tplayer-linux-dev .
 docker run --rm -v $PWD:/src:ro -v $OUT:/out -v $MEDIA:/media:ro tplayer-linux-dev /src/scripts/test-linux.sh
 ```
 
-배포용 AppImage는 CI의 Ubuntu 24.04 runner에서 만들고 Xvfb에서 실행해 검사합니다.
+The release AppImage is built on CI's Ubuntu 24.04 runner and checked by running it under Xvfb.
 
 ### Windows
 
-macOS나 Linux에서 x64용으로 크로스 빌드합니다(llvm-mingw + MSYS2 CLANG64 패키지: wxWidgets 3.3, libass 등).
-처음 한 번 도구와 패키지를 `build-windows/cross`에 받고, FFmpeg를 소스에서 빌드합니다(`nasm`, GNU make 필요).
+Windows x64 builds are cross-compiled on macOS or Linux (llvm-mingw + MSYS2 CLANG64 packages: wxWidgets 3.3, libass and others).
+The first run downloads the tools and packages to `build-windows/cross` and builds FFmpeg from source (needs `nasm` and GNU make).
 
-패키지에는 DLL이 없습니다. 라이브러리(wxWidgets, FFmpeg, libass·FreeType·HarfBuzz, libc++ 등)를 모두
-실행 파일에 정적으로 넣어서, 실행 파일 셋(`TPlayer.exe`, 일괄 인코딩용 `ffmpeg.exe`, `tplayer-verify.exe`)이
-Windows 자체 DLL만 불러옵니다. Windows Defender는 처음 보는 실행 파일을 처음 불러올 때 몇 초씩 붙잡아 두는데,
-DLL 43개를 싣던 v2.0.1은 그 때문에 첫 실행에 창이 뜨기까지 수십 초가 걸렸습니다(Defender 성능 기록에서 처음 보는
-DLL마다 약 3초). `build-windows.sh`는 실행 파일이 MSYS2의 DLL을 하나라도 불러오면 실패합니다.
+The package has no DLLs. All libraries (wxWidgets, FFmpeg, libass, FreeType, HarfBuzz, libc++ and others) are linked
+statically into the executables, so the three executables (`TPlayer.exe`, `ffmpeg.exe` for batch encoding, and
+`tplayer-verify.exe`) load only Windows' own DLLs. Windows Defender holds each executable it has not seen before for a few
+seconds the first time it loads, and v2.0.1, which loaded 43 DLLs, took tens of seconds to show its window on first run
+(about 3 seconds per new DLL in Defender's performance recording). `build-windows.sh` fails if any executable loads a DLL from MSYS2.
 
-FFmpeg는 MSYS2 패키지를 쓰지 않고 `scripts/build-ffmpeg-windows.sh`가 TPlayer에 필요한 것만 넣어 정적 라이브러리로
-빌드합니다. MSYS2의 FFmpeg는 외부 라이브러리를 거의 다 넣어 빌드되어 있습니다.
+FFmpeg does not come from the MSYS2 package: `scripts/build-ffmpeg-windows.sh` builds it as static libraries with only what
+TPlayer needs. The MSYS2 FFmpeg is built with nearly every external library.
 
-- TPlayer가 쓰는 FFmpeg(LGPL): 내장 디코더·디먹서 전부, libdav1d(AV1), D3D11VA, PNG 인코더(프레임 내보내기),
-  재생 속도용 오디오 필터. 네트워크·장치·그 밖의 외부 라이브러리는 넣지 않습니다.
-- 일괄 인코딩용 `ffmpeg.exe`(GPL): 내장 기능 전부에 x264·x265·SVT-AV1과 Media Foundation 인코더를 더한 파일 하나.
-  인코딩할 때만 실행됩니다.
+- FFmpeg used by TPlayer (LGPL): all built-in decoders and demuxers, libdav1d (AV1), D3D11VA, the PNG encoder (frame export),
+  and the audio filters for playback speed. No network, device or other external libraries.
+- `ffmpeg.exe` for batch encoding (GPL): a single file with everything built in plus x264, x265, SVT-AV1 and the Media Foundation
+  encoders. It runs only while encoding.
 
-`THIRD-PARTY.txt`에는 링커 맵(`*.exe.map`)에 코드가 들어간 것으로 나온 라이브러리만 적습니다(`scripts/linked-libs.py`).
+`THIRD-PARTY.txt` lists only the libraries that the linker map (`*.exe.map`) shows contributed code (`scripts/linked-libs.py`).
 
-빌드 결과는 `build-windows/cross/ffmpeg`에 두고, 스크립트·FFmpeg·컴파일러·MSYS2 라이브러리 버전이 바뀔 때만 다시 빌드합니다.
+The FFmpeg build goes in `build-windows/cross/ffmpeg` and is rebuilt only when the script, FFmpeg, the compiler or the MSYS2
+library versions change.
 
 ```bash
-scripts/build-windows.sh      # → build-windows/TPlayer-<버전>-windows-x64.zip
+scripts/build-windows.sh      # → build-windows/TPlayer-<version>-windows-x64.zip
 
-# 또는 Docker로
+# or with Docker
 docker build -f docker/windows-cross.Dockerfile -t tplayer-windows-cross .
 docker run --rm -v $PWD:/src:ro -v $OUT:/out tplayer-windows-cross /src/scripts/build-windows.sh
 ```
 
-### 아이콘
+### Icon
 
-아이콘은 코드로 그립니다. 다시 만들려면 macOS에서 `swift scripts/make-icon.swift && scripts/make-icon-assets.sh`를 실행합니다.
+The icon is drawn in code. To regenerate it, run `swift scripts/make-icon.swift && scripts/make-icon-assets.sh` on macOS.
 
-## 화면과 조작
+## Window and controls
 
-IINA와 비슷한 구성입니다. 파일을 열면 바로 재생합니다(설정 "When a file opens"를 "Show the first frame"으로 바꾸면
-첫 프레임에서 멈춘 채 열림). 사용자당 한 프로세스만 실행되어, 탐색기/파일 관리자에서 연 파일은 실행 중인 TPlayer로
-넘어갑니다.
+The layout is similar to IINA. A file starts playing as soon as it opens (set "When a file opens" to "Show the first frame" in
+Settings to open it paused on the first frame). Only one process runs per user, so files opened from Finder, Explorer or a
+file manager go to the running TPlayer.
 
-| 요소 | 설명 |
+| Element | Description |
 |---|---|
-| **영상** | 창 전체를 채웁니다. 파일을 창에 끌어다 놓으면 열립니다. |
-| **하단 컨트롤러** | 음소거·볼륨 · 이전 키프레임 · 이전 프레임 · 재생 · 다음 프레임 · 다음 키프레임 · 배속 · 사이드바 · 전체화면, 아래 줄에 `현재 프레임 ─ 시크바 ─ 총 프레임`. 배경을 드래그해 위치를 옮길 수 있고(위치 기억), 왼쪽 숫자를 클릭하면 프레임 번호 ↔ 시간, 오른쪽은 전체 ↔ 남은 양으로 바뀝니다. 창이 좁으면 덜 중요한 버튼부터 숨깁니다. 마우스를 멈추면 사라지고(기본 1.5초, 설정에서 변경), 키보드로 프레임을 넘길 때는 나타나지 않습니다. |
-| **시크바** | 청록색 = 이미 디코드되어 즉시 볼 수 있는 구간, 아래 눈금 = 키프레임. 마우스를 올리면 해당 프레임 번호/시간을 표시합니다. 파일을 연 직후 인덱싱 중에는 인덱싱 진행률을 보여 줍니다(오른쪽 총 프레임 자리는 `…`). |
-| **왼쪽 위 OSD** | 프레임을 이동할 때마다 `현재 프레임 / 총 프레임`, 시간, 픽처 타입(I/P/B, KEY), 위치 막대를 잠깐 표시합니다. `I` 키로 항상 표시(고정). |
-| **오른쪽 사이드바** | 영상 옆에 붙어 열리고 닫힙니다. 프레임 번호 입력/이동, 시간, **Picture**(이전 프레임과 같은 그림인지, 몇 번째로 반복 중인지), pts, 프레임 간격, 패킷 크기·위치, 마우스 아래 **픽셀 좌표와 디코더 출력 원본 값**(Y/Cb/Cr 8/10-bit), 줌, 자막 큐와 표시 프레임 범위, 캐시 상태, 파일/스트림 정보. |
-| **웰컴 창** | 파일 없이 실행하면 열기 버튼과 최근 파일 목록을 보여 줍니다. |
-| **설정** | 프레임 번호 시작값(0/1), 캐시 크기, 영상 클릭/스크롤 동작, 컨트롤 자동 숨김 시간, 열면 바로 재생, 자막 자동 로드·크기, (Windows) 탐색기 우클릭 메뉴. |
+| **Video** | Fills the whole window. Drop a file on the window to open it. |
+| **Bottom controller** | Mute and volume · previous keyframe · previous frame · play · next frame · next keyframe · speed · sidebar · full screen, with `current frame ─ seek bar ─ total frames` on the row below. Drag its background to move it (the position is remembered). Click the left number to switch between frame number and time, and the right one to switch between total and remaining. In a narrow window the less important buttons hide first. It disappears when the mouse stops (1.5 s by default, changeable in Settings) and does not appear while you step frames with the keyboard. |
+| **Seek bar** | Teal = already decoded and instantly viewable; ticks below = keyframes. Hovering shows the frame number or time at that point. While a newly opened file is being indexed, it shows indexing progress (`…` in place of the total frames on the right). |
+| **Top-left OSD** | Briefly shows `current frame / total frames`, time, picture type (I/P/B, KEY) and a position bar each time you move. Press `I` to keep it on screen. |
+| **Right sidebar** | Opens and closes attached to the side of the video. Frame number entry and jump, time, **Picture** (whether it is the same drawing as the previous frame, and which repeat it is), pts, frame interval, packet size and position, the **pixel coordinates and raw decoder output values** under the mouse (Y/Cb/Cr, 8/10-bit), zoom, the subtitle cue and the range of frames it is shown on, cache state, file and stream info. |
+| **Welcome window** | Launching without a file shows an Open button and the list of recent files. |
+| **Settings** | Frame numbers start at 0 or 1, cache size, click and scroll actions on the video, controls auto-hide delay, play on open, subtitle auto-loading and size, and (Windows) the Explorer context menu. |
 
-사이드바 값 복사: 우클릭 = 복사 / 전체 복사. macOS·Linux는 값을 드래그로 선택해 `⌘C`·`Ctrl+C`, Windows는 값을
-더블클릭하면 복사됩니다. 긴 자막 트랙 이름은 툴팁으로 전체 표시합니다.
+Copying sidebar values: right-click → Copy / Copy All. On macOS and Linux you can also select a value by dragging and press
+`⌘C` or `Ctrl+C`; on Windows, double-click a value to copy it. Long subtitle track names show in full in a tooltip.
 
-### 마우스
+### Mouse
 
-| 동작 | 결과 |
+| Action | Result |
 |---|---|
-| 클릭 | 재생 / 정지 |
-| 더블클릭 | 전체화면 |
-| 드래그 | 창 이동 (확대 중에는 화면 이동) |
-| 스크롤 | 프레임 이동 (확대 중에는 화면 이동, 컨트롤러 위에서는 동작 안 함) |
-| macOS `⌥`/`⌘`+스크롤 또는 핀치, Windows/Linux `Ctrl`/`Alt`+스크롤 | 포인터 기준 확대·축소 |
-| 파일을 창에 끌어다 놓기 | 열기 (영상 또는 자막) |
+| Click | Play / pause |
+| Double-click | Full screen |
+| Drag | Move the window (pans the view while zoomed) |
+| Scroll | Step frames (pans the view while zoomed; does nothing over the controller) |
+| macOS `⌥`/`⌘`+scroll or pinch, Windows/Linux `Ctrl`/`Alt`+scroll | Zoom in or out around the pointer |
+| Drop a file on the window | Open it (video or subtitles) |
 
-## 단축키
+## Keyboard shortcuts
 
-모든 명령은 표 하나(`src/app/Commands.cpp`)에 정의되어 메뉴, 키 처리, **Help → Keyboard & Mouse Shortcuts**가 모두
-그것에서 만들어집니다. ⌘/Ctrl 없는 단축키는 플레이어 창에서, 텍스트 입력 중이 아닐 때 동작하고,
-누르고 있으면 **화면에 표시된 뒤에만 다음 동작을 합니다**(건너뜀 없음). macOS에서는 `⌥`를 함께 눌러도(예: `⌥↑`)
-그 조합에 따로 명령이 없으면 `⌥` 없는 키로 동작합니다.
+Every command is defined in one table (`src/app/Commands.cpp`), and the menus, key handling and
+**Help → Keyboard & Mouse Shortcuts** are all generated from it. Shortcuts without ⌘/Ctrl work in the player window when you
+are not typing in a text field, and when held down they **only move on after the frame has been shown** (no skipping).
+On macOS, a key pressed with `⌥` (for example `⌥↑`) acts as the key without `⌥` when that combination has no command of its own.
 
-프레임 번호는 기본 0부터(`ffmpeg -vf select=eq(n\,N)`과 동일), 총 프레임은 프레임 개수입니다
-(0부터 셀 때 마지막 프레임은 `1199 / 1200`). 설정에서 1부터 세도록 바꿀 수 있습니다.
+Frame numbers start at 0 by default (the same as `ffmpeg -vf select=eq(n\,N)`), and the total is the number of frames
+(counting from 0, the last frame shows as `1199 / 1200`). You can switch to counting from 1 in Settings.
 
-### 프레임 이동
+### Frame navigation
 
-| macOS | Windows / Linux | 동작 |
+| macOS | Windows / Linux | Action |
 |---|---|---|
-| `.` / `,` | 같음 | 다음 / 이전 프레임 |
-| `⇧→` / `⇧←` | `Shift+→` / `Shift+←` | **그림 단위 이동** (2코마·3코마 애니메이션): 다음 그림이 시작되는 프레임 / 이전 그림이 시작되는 프레임. 같은 그림이 반복되는 프레임은 건너뜀(OSD에 건너뛴 수 표시). 압축 노이즈는 무시하도록 64×36 블록 평균으로 비교 |
-| `⌥.` / `⌥,` | `Alt+.` / `Alt+,` | 10프레임 앞 / 뒤 |
-| `→` / `←` | 같음 | 5초 앞 / 뒤 (재생 중이면 계속 재생; 키프레임이 아니라 그 시각의 정확한 프레임으로 이동) |
-| `↑` / `↓` | 같음 | 1초 앞 / 뒤 |
-| `⌥→` / `⌥←` | `Alt+→` / `Alt+←` | 다음 / 이전 키프레임 |
-| `Home` / `End` | 같음 | 첫 / 마지막 프레임 |
-| `⌘J` | `Ctrl+J` | 프레임으로 이동 (`1234`, `1:23.456`, `83.4s`) |
+| `.` / `,` | same | Next / previous frame |
+| `⇧→` / `⇧←` | `Shift+→` / `Shift+←` | **Step by drawing** (animation on twos and threes): the frame where the next drawing starts / where the previous drawing starts. Frames that repeat the same drawing are skipped (the OSD shows how many). Compares 64×36 block averages to ignore compression noise |
+| `⌥.` / `⌥,` | `Alt+.` / `Alt+,` | 10 frames forward / back |
+| `→` / `←` | same | 5 s forward / back (keeps playing if playing; goes to the exact frame at that time, not to a keyframe) |
+| `↑` / `↓` | same | 1 s forward / back |
+| `⌥→` / `⌥←` | `Alt+→` / `Alt+←` | Next / previous keyframe |
+| `Home` / `End` | same | First / last frame |
+| `⌘J` | `Ctrl+J` | Jump to a frame (`1234`, `1:23.456`, `83.4s`) |
 
-### 재생
+### Playback
 
-| macOS | Windows / Linux | 동작 |
+| macOS | Windows / Linux | Action |
 |---|---|---|
-| `Space` | 같음 | 재생 / 일시정지 |
-| `J` / `K` / `L` | 같음 | 역재생 / 정지 / 재생 (다시 누르면 2배속씩) |
-| `[` `]` / `{` `}` / `⌫` | 같음 | 배속 한 단계 ↓↑ / 절반·두 배 / 1배속 |
+| `Space` | same | Play / pause |
+| `J` / `K` / `L` | same | Play backward / pause / play (press again to double the speed) |
+| `[` `]` / `{` `}` / `⌫` | same | Speed one step down / up, half / double, normal speed |
 
-### 화면
+### View
 
-| macOS | Windows / Linux | 동작 |
+| macOS | Windows / Linux | Action |
 |---|---|---|
-| `⌘0` `⌘1` `⌘2` `⌘3` | `Ctrl+0`…`3` | **창 크기**를 영상에 맞춰: 절반 / 100% / 200% / 화면에 맞추기 (100% = 영상 1픽셀 : 화면 1픽셀). 이후 창 크기를 바꾸면 영상이 따라감 |
-| `F` 또는 `0` | 같음 | 창 안에서 영상을 창에 맞춤 |
-| `1` `2` `3` `4` | 같음 | 창 크기는 두고 영상만 1× / 2× / 4× / 8× 확대 |
-| `⌘+` / `⌘-` (또는 `+` / `-`) | `+` / `-` | 확대 / 축소 (확대 시 nearest-neighbor로 픽셀 그대로). `⌘` 없는 키는 마우스 포인터 기준 |
-| `I` / `⌘I` | `I` / `Ctrl+I` | 프레임 OSD 고정 / 정보 사이드바 |
-| `⌃⌘F`, 더블클릭, `Esc` | `F11`, 더블클릭, `Esc` | 전체화면 전환 / 종료 |
+| `⌘0` `⌘1` `⌘2` `⌘3` | `Ctrl+0`…`3` | Size the **window** to the video: half / 100% / 200% / fit to screen (100% = 1 video pixel : 1 screen pixel). The video follows when you resize the window afterwards |
+| `F` or `0` | same | Fit the video to the window |
+| `1` `2` `3` `4` | same | Zoom the video to 1× / 2× / 4× / 8× without changing the window size |
+| `⌘+` / `⌘-` (or `+` / `-`) | `+` / `-` | Zoom in / out (nearest-neighbor, so pixels stay exact). Keys without `⌘` zoom around the mouse pointer |
+| `I` / `⌘I` | `I` / `Ctrl+I` | Keep frame OSD on screen / info sidebar |
+| `⌃⌘F`, double-click, `Esc` | `F11`, double-click, `Esc` | Toggle / exit full screen |
 
-### 소리 · 자막
+### Audio and subtitles
 
-| macOS | Windows / Linux | 동작 |
+| macOS | Windows / Linux | Action |
 |---|---|---|
-| `M` / `⌘↑` `⌘↓` | `M` / `Ctrl+↑` `Ctrl+↓` | 음소거 / 볼륨 |
-| `⌃−` / `⌃=` | `Ctrl+−` / `Ctrl+=` | 소리를 0.1초 빠르게 / 늦게 |
-| `V` / `C` | 같음 | 자막 표시·숨김 / 다음 자막 트랙 |
-| `Z` / `X` | 같음 | 자막을 0.2초 빠르게 / 늦게 |
+| `M` / `⌘↑` `⌘↓` | `M` / `Ctrl+↑` `Ctrl+↓` | Mute / volume |
+| `⌃−` / `⌃=` | `Ctrl+−` / `Ctrl+=` | Audio 0.1 s earlier / later |
+| `V` / `C` | same | Show or hide subtitles / next subtitle track |
+| `Z` / `X` | same | Subtitles 0.2 s earlier / later |
 
-### 파일 · 내보내기
+### Files and export
 
-| macOS | Windows / Linux | 동작 |
+| macOS | Windows / Linux | Action |
 |---|---|---|
-| `⌘O` / `⇧⌘O` | `Ctrl+O` / `Ctrl+Shift+O` | 파일 열기 / 자막 파일 열기 |
-| `⌘C` / `⇧⌘C` / `⇧⌘S` | `Ctrl+C` / `Ctrl+Shift+C` / `Ctrl+Shift+S` | 현재 프레임 이미지 복사 / 프레임 정보 복사 / PNG 저장 (10-bit 소스는 16-bit PNG) |
-| `⇧⌘E` / `⌥⌘E` | `Ctrl+Shift+E` / `Ctrl+Alt+E` | 이 영상 인코딩 / 영상 일괄 인코딩 |
-| `⌘,` / `⌘/` | `Ctrl+,` / `F1` | 설정 / 단축키 도움말 |
+| `⌘O` / `⇧⌘O` | `Ctrl+O` / `Ctrl+Shift+O` | Open file / load subtitle file |
+| `⌘C` / `⇧⌘C` / `⇧⌘S` | `Ctrl+C` / `Ctrl+Shift+C` / `Ctrl+Shift+S` | Copy current frame image / copy frame info / save as PNG (16-bit PNG for 10-bit sources) |
+| `⇧⌘E` / `⌥⌘E` | `Ctrl+Shift+E` / `Ctrl+Alt+E` | Encode this video / batch encode videos |
+| `⌘,` / `⌘/` | `Ctrl+,` / `F1` | Settings / shortcuts help |
 
-## 오디오
+## Audio
 
-- 정방향 재생 중에 소리가 납니다. **배속 0.25×~4×는 피치 보정**(FFmpeg atempo: 속도만 바뀌고 음높이 유지),
-  그 밖의 배속·역재생·프레임 단위 이동·정지 중에는 무음입니다.
-- 영상 시계가 기준입니다(TPlayer는 프레임을 건너뛰지 않으므로). 출력 버퍼를 채울 때마다 "다음에 들릴 샘플"을
-  그때 화면이 보여 줄 시각과 비교해, 시작·탐색·큰 오차는 무음 삽입/샘플 버림으로 샘플 단위로 맞추고,
-  출력 장치 클럭 오차 같은 작은 드리프트는 ±0.5% 읽기 속도 조절로 들리지 않게 따라갑니다.
-  디코더가 늦어 화면이 기다리면 소리도 멈췄다가 화면 위치에서 다시 이어집니다.
-- 출력 지연: macOS는 Core Audio가 알려 주는 장치 지연(블루투스 포함, 예: AirPods 170ms)을 반영하고,
-  Windows·Linux는 출력 버퍼 크기를 씁니다(블루투스는 아래 보정 단축키로 맞추세요). 재생 중에 출력 장치가 바뀌면
-  (이어폰 연결 등) 지연을 다시 읽고 소리를 화면에 다시 맞춥니다.
-- 재생 중 시크바를 클릭/드래그하면 IINA처럼 새 위치에서 계속 재생합니다.
-- 다채널(5.1 등)은 스테레오로 다운믹스. 탐색 후 첫 샘플까지 정확(MP4 프라이밍·MP3/AAC/Opus 프리롤 처리).
-- 음소거·볼륨(컨트롤러, `M`, 볼륨 단축키), **Audio 메뉴**에서 오디오 트랙 선택.
-- **오디오 싱크 보정**: 0.1초 단위로 소리를 빠르게/늦게(mpv와 같은 키, [단축키](#소리--자막) 참고). 현재 값은 OSD와 사이드바
-  FILE ▸ Audio delay에 나오고 창(파일)마다 따로 유지됩니다(트랙을 바꿔도 유지).
+- Sound plays during forward playback. **Speeds from 0.25× to 4× are pitch-corrected** (FFmpeg atempo: only the speed changes,
+  the pitch stays). Other speeds, reverse playback, frame stepping and pause are silent.
+- The video clock is the master (TPlayer never drops frames). Each time the output buffer is filled, the "next sample to be heard"
+  is compared with the time the screen will be showing then. Start, seeks and large errors are corrected to the sample by
+  inserting silence or dropping samples; small drift such as output device clock error is followed inaudibly by adjusting the
+  read rate by ±0.5%. If the decoder falls behind and the picture waits, the sound stops too and resumes at the picture's position.
+- Output latency: on macOS, the device latency reported by Core Audio is applied (Bluetooth included, e.g. 170 ms for AirPods).
+  On Windows and Linux the output buffer size is used (adjust Bluetooth with the delay shortcuts below). If the output device
+  changes during playback (headphones connected and so on), the latency is read again and the sound is realigned to the picture.
+- Clicking or dragging the seek bar during playback keeps playing from the new position, as in IINA.
+- Multichannel audio (5.1 and so on) is downmixed to stereo. Exact from the first sample after a seek (MP4 priming and
+  MP3/AAC/Opus preroll are handled).
+- Mute and volume (controller, `M`, volume shortcuts); choose the audio track in the **Audio menu**.
+- **Audio delay**: makes the sound 0.1 s earlier or later (same keys as mpv, see [shortcuts](#audio-and-subtitles)). The current
+  value is shown in the OSD and in the sidebar under FILE ▸ Audio delay, and is kept per window (file), even when you switch tracks.
 
-## 자막
+## Subtitles
 
-IINA와 같은 방식으로 찾고 그립니다.
+Subtitles are found and drawn the same way IINA does it.
 
-- **자동 로드**: 영상과 같은 폴더(또는 옆의 `Subs`/`Subtitles` 폴더)에서 영상 이름으로 시작하는 자막 파일
-  (`movie.srt`, `movie.ko.smi` …)을 불러옵니다. 외부 파일이 우선(사용자 언어 — 예: `ko`, `kor`, `한글` — 가
-  이름에 있으면 그것), 없으면 내장 자막 중 default/forced 표시된 트랙 또는 사용자 언어 트랙을 켭니다.
-- **형식**: SRT, ASS/SSA, WebVTT, SAMI(.smi), MicroDVD, MPL2 등 텍스트 자막과 MKV/MP4 내장 자막(ASS, SRT, mov_text),
-  비트맵 자막 PGS(.sup, 블루레이), VobSub(.idx/.sub), DVB.
-- **문자 인코딩**: UTF-8이 아닌 파일은 인코딩을 감지해 변환합니다. 한·중·일(CP949/EUC-KR, Shift_JIS, EUC-JP, GB18030, Big5),
-  BOM 없는 UTF-16, 키릴(Windows-1251, KOI8-R)·그리스·터키·히브리·아랍·태국·중동부 유럽·발트·베트남 Windows 코드페이지,
-  서유럽(Windows-1252) 등.
-- **렌더링**: 텍스트 자막은 IINA(mpv)와 같은 **libass**로 그립니다 (ASS 스타일·위치·페이드·MKV 첨부 폰트 지원,
-  스타일 없는 자막은 mpv 기본값: 크기 55/720, 3px 외곽선). 비트맵 자막은 자막 캔버스에서 화면 크기로 스케일합니다.
-- **프레임 정확**: 자막은 표시 중인 프레임의 pts로 결정되고 그림과 같은 렌더 패스에서 바뀝니다.
-  사이드바 SUBTITLES에 현재 큐의 시작→끝 시각, **표시되는 프레임 범위**(예: `frames 361 – 362 (2)`), 텍스트가 나옵니다.
-- 확대 중에도 자막은 "창에 맞춤" 크기 기준으로 그려져 읽을 수 있는 크기로 남습니다.
-- 프레임 이미지 복사/PNG 저장에는 자막이 들어가지 않습니다(분석용 원본).
-- 메뉴 **Subtitles**: 표시/숨김, 트랙 선택, 다음 트랙, 자막 파일 열기(또는 창에 끌어다 놓기),
-  이전/다음 자막 줄로 이동(그 큐가 시작하는 프레임), 싱크 보정(0.2초 단위, 사이드바의 "Shown on" 프레임 범위도
-  보정값 기준), 글자 크기.
+- **Auto-loading**: loads subtitle files in the video's folder (or a `Subs`/`Subtitles` folder next to it) whose names start with
+  the video's name (`movie.srt`, `movie.ko.smi` …). External files win (one whose name has the user's language, e.g. `ko`,
+  `kor`, `한글`, first); otherwise an embedded track marked default/forced or in the user's language is turned on.
+- **Formats**: text subtitles such as SRT, ASS/SSA, WebVTT, SAMI (.smi), MicroDVD and MPL2, subtitles embedded in MKV/MP4
+  (ASS, SRT, mov_text), and the bitmap subtitles PGS (.sup, Blu-ray), VobSub (.idx/.sub) and DVB.
+- **Character encoding**: files that are not UTF-8 have their encoding detected and are converted. Korean, Chinese and Japanese
+  (CP949/EUC-KR, Shift_JIS, EUC-JP, GB18030, Big5), UTF-16 without a BOM, and the Windows code pages for Cyrillic
+  (Windows-1251, KOI8-R), Greek, Turkish, Hebrew, Arabic, Thai, Central European, Baltic and Vietnamese, Western European
+  (Windows-1252) and more.
+- **Rendering**: text subtitles are drawn with **libass**, as in IINA (mpv): ASS styles, positioning, fades and fonts attached
+  to MKV files are supported, and unstyled subtitles use mpv's defaults (size 55/720, 3 px outline). Bitmap subtitles are scaled
+  from the subtitle canvas to the screen size.
+- **Frame-accurate**: the subtitle shown is decided by the pts of the frame on screen, and changes in the same render pass as
+  the picture. The sidebar's SUBTITLES section shows the current cue's start → end time, **the range of frames it is shown on**
+  (e.g. `frames 361 – 362 (2)`) and its text.
+- While zoomed, subtitles are still drawn at the "fit to window" size so they stay readable.
+- Copied frame images and saved PNGs do not include subtitles (they are the source picture, for analysis).
+- **Subtitles** menu: show/hide, track selection, next track, load a subtitle file (or drop it on the window), go to the
+  previous/next subtitle line (the frame where that cue starts), delay adjustment (0.2 s steps; the sidebar's "Shown on" frame
+  range takes the delay into account too), text size.
 
-## 일괄 인코딩
+## Batch encoding
 
-여러 영상을 분석하기 좋은 형식(예: 모든 프레임이 키프레임인 all-intra)으로 한꺼번에 바꿉니다.
+Converts many videos at once to a format that is good for analysis (for example all-intra, where every frame is a keyframe).
 
-| 어디서 | 방법 |
+| Where | How |
 |---|---|
-| macOS Finder | 영상 파일이나 폴더를 선택하고 우클릭 → **서비스 → TPlayer로 인코딩** |
-| Windows 탐색기 | 우클릭 → **TPlayer로 인코딩** (설정에서 켜기, 사용자 레지스트리 HKCU에 등록). 여러 파일을 고르면 한 창에 모입니다. |
-| 앱 안 | **File → Encode This Video…** / **Encode Videos…** |
-| 명령행 | `TPlayer --encode 파일/폴더...` |
+| macOS Finder | Select video files or folders and right-click → **Services → TPlayer로 인코딩** ("Encode with TPlayer") |
+| Windows Explorer | Right-click → **TPlayer로 인코딩** (turn it on in Settings; registered in the user registry, HKCU). Selecting several files gathers them into one window. |
+| In the app | **File → Encode This Video…** / **Encode Videos…** |
+| Command line | `TPlayer --encode FILES/FOLDERS...` |
 
-macOS 서비스는 앱이 등록된 위치(예: `/Applications/TPlayer.app`)에서 한 번 실행되면 나타납니다. 안 보이면
-시스템 설정 → 키보드 → 키보드 단축키 → 서비스 → 파일 및 폴더에서 켜져 있는지 확인하세요.
+The macOS service appears once the app has run from where it is installed (e.g. `/Applications/TPlayer.app`). If it does not
+show up, check that it is turned on in System Settings → Keyboard → Keyboard Shortcuts → Services → Files and Folders.
 
-| 옵션 | 선택지 |
+| Option | Choices |
 |---|---|
-| **형식** | H.264 MP4, HEVC MP4(10-bit 원본은 10-bit 유지), AV1 MP4, ProRes 422 HQ MOV, **PNG 시퀀스** (영상마다 폴더 하나, 파일 번호 = TPlayer 프레임 번호, 10-bit 원본은 16-bit PNG) |
-| **인코더** | 소프트웨어(x264/x265, 화질 우선) / 하드웨어(macOS VideoToolbox, Windows Media Foundation, 빠름) — H.264·HEVC. Linux는 소프트웨어만 |
-| **화질** | Visually lossless / High / Standard / Small file (코덱별 CRF·품질값으로 변환) |
-| **키프레임** | 기본 / 1초마다 / **모든 프레임(all-intra)** — 어떤 플레이어에서도 프레임 이동이 즉시 |
-| **해상도** | 원본, 2160p~480p (작은 영상은 키우지 않기) |
-| **오디오** | AAC 192k / 원본 복사 / 제거 |
-| **기타** | 하위 폴더 포함 |
+| **Format** | H.264 MP4, HEVC MP4 (10-bit sources stay 10-bit), AV1 MP4, ProRes 422 HQ MOV, **PNG sequence** (one folder per video, file number = TPlayer frame number, 16-bit PNG for 10-bit sources) |
+| **Encoder** | Software (x264/x265, quality first) / hardware (macOS VideoToolbox, Windows Media Foundation, fast) for H.264 and HEVC. Linux has software only |
+| **Quality** | Visually lossless / High / Standard / Small file (mapped to each codec's CRF or quality value) |
+| **Keyframes** | Default / every second / **every frame (all-intra)**, which makes frame stepping instant in any player |
+| **Resolution** | Original, 2160p–480p (smaller videos are not upscaled) |
+| **Audio** | AAC 192k / copy original / remove |
+| **Other** | Include subfolders |
 
-- **프레임 보존**: 모든 프레임을 원래 타임스탬프 그대로 인코딩합니다(`-fps_mode passthrough`, 입력 타임베이스 유지).
-  편집 리스트 MP4, VFR, 중복 타임스탬프 파일에서도 출력 프레임 N = 원본 프레임 N ([검증 도구](#검증-도구) 참고).
-- 결과는 고른 폴더에 같은 이름(+새 확장자)으로 저장되고, 이미 있으면 `이름 (2).mp4`처럼 번호를 붙입니다(**덮어쓰지 않음**).
-  인코딩 중인 파일은 숨김 임시 폴더에 만들어지므로 중단해도 반쪽짜리 파일이 남지 않습니다.
-- 마지막 설정은 기억됩니다. 인코딩은 `ffmpeg` 도구로 하며, 배포 빌드(macOS `build/dist`, Windows zip)는 앱 안에 들어 있습니다.
+- **Frame preservation**: every frame is encoded with its original timestamp (`-fps_mode passthrough`, the input time base is kept).
+  Even for edit-list MP4, VFR and duplicate-timestamp files, output frame N = source frame N (see the
+  [verification tool](#verification-tool)).
+- Results are saved in the chosen folder under the same name (with the new extension). If that name exists, a number is added,
+  as in `name (2).mp4` (**nothing is overwritten**). Files being encoded are written to a hidden temporary folder, so stopping
+  midway leaves no half-written files.
+- The last settings are remembered. Encoding uses the `ffmpeg` tool, which release builds (macOS `build/dist`, the Windows zip)
+  include inside the app.
 
-## 동작 방식
+## How it works
 
 ```
-파일 열기 ─▶ 패킷 전체 스캔(디코드 없음, 백그라운드) ─▶ MediaIndex: 프레임 번호 ↔ pts/패킷, 키프레임 목록
-                │                                         (스캔 중에는 번호가 확정된 앞부분만, 점점 늘어남)
+Open file ─▶ scan all packets (no decoding, in the background) ─▶ MediaIndex: frame number ↔ pts/packet, keyframe list
+                │                                         (while scanning, only the front part whose numbers are final, growing)
                                                   │
- 화면(포커스 프레임, 이동 방향) ──▶ DecodeEngine (백그라운드 스레드)
-                                     ├ 포커스 프레임이 없으면: 그 프레임 앞의 키프레임으로 정확히 seek → 디코드
-                                     ├ 디코더가 이미 앞에 있으면 seek 없이 이어서 디코드
-                                     ├ 지나가는 모든 프레임을 캐시 (메모리 예산 내, 포커스에서 먼 것부터 제거)
-                                     └ 한가할 때 진행 방향 쪽(뒤로 가는 중이면 이전 GOP)을 미리 디코드
+ Screen (focus frame, direction of travel) ──▶ DecodeEngine (background thread)
+                                     ├ If the focus frame is not cached: seek exactly to the keyframe before it → decode
+                                     ├ If the decoder is already ahead of it, keep decoding without seeking
+                                     ├ Cache every frame passed on the way (within a memory budget, evicting the farthest from focus first)
+                                     └ When idle, decode ahead in the direction of travel (the previous GOP when going backward)
 ```
 
-- **프레임 번호는 시간에서 계산하지 않습니다.** 디코드된 각 프레임은 pts(중복 pts면 디코더 출력 순서,
-  pts가 없으면 원본 패킷의 파일 위치)로 인덱스에 정확히 매핑됩니다. VFR, edit list(트림된 MP4), open GOP,
-  pts 중복 파일 모두 테스트했습니다.
-- **인덱싱을 기다리지 않습니다.** 패킷 스캔은 별도 스레드에서 돌고, 스캔한 앞부분 중 번호가 더는 바뀔 수 없는 프레임
-  (이후 패킷은 dts가 커지고 pts ≥ dts이므로, 마지막 패킷들의 dts보다 앞선 pts의 프레임)으로 **부분 인덱스**를
-  수시로 만들어 넘깁니다. 창은 첫 부분 인덱스(첫 512개 패킷)가 나오는 즉시 열려 재생되고, 그 범위 안에서는 프레임 번호와
-  이동이 모두 정확합니다. 아직 인덱싱되지 않은 곳으로 가려 하면(끝으로, 시크바, 먼 프레임 번호·시각, 다음 키프레임·자막이
-  그 너머일 때) 컨트롤러 위에 작은 알림(`Indexing frames… 42%`)만 띄우고 움직이지 않습니다. 재생이나 그림 단위 이동이
-  인덱싱을 따라잡으면 마지막으로 인덱싱된 프레임에서 기다렸다가 이어 갑니다. 스캔이 끝나면 최종 인덱스가 부분 인덱스의
-  앞부분과 같은지 확인하고, 다르면(타임스탬프가 거꾸로 가는 손상 파일) 캐시를 비우고 같은 그림의 최종 번호로 옮깁니다.
-  스캔 자체는 파일을 순서대로 읽는 일이라(3.3 GB를 페이지 캐시에서 0.33초) 여러 스레드로 나눠도 빨라지지 않습니다.
-- **디코딩은 FFmpeg 멀티스레드 소프트웨어 디코더**를 씁니다. 하드웨어 디코더(VideoToolbox 등)는 프레임마다 동기식이라
-  GOP 하나를 디코드하는 속도가 5~7배 느렸고(랜덤 점프 지연에 직결), 테스트 중 open-GOP H.264에서 seek 후
-  **다른 프레임의 그림을 반환**하는 경우가 있어 쓰지 않습니다.
-- 디코드 결과는 원래 YUV 형식 그대로(NV12/P010/NV16/P210/NV24/P410, 비트 손실 없음) 캐시하고, 셰이더에서
-  스트림의 행렬·범위로만 RGB로 바꿔 그립니다(색 관리 없음: 분석용으로 값이 예측 가능). 그림, 자막, 프레임 번호는
-  같은 화면 갱신에서 바뀝니다.
-- 정확한 키프레임 seek: 컨테이너마다 seek 기준(dts/pts)이 달라 FFmpeg seek이 엉뚱한 곳에 떨어질 수 있으므로,
-  목표 키프레임 패킷(pts로 확인)이 나올 때까지 패킷을 건너뛰고, 지나쳤으면 더 앞에서 다시 seek합니다.
+- **Frame numbers are never computed from time.** Each decoded frame is mapped exactly to the index by its pts (by decoder
+  output order for duplicate pts, by the file position of the source packet when there is no pts). VFR, edit lists
+  (trimmed MP4), open GOP and files with duplicate pts are all tested.
+- **No waiting for indexing.** The packet scan runs on its own thread and keeps handing over a **partial index** built from the
+  frames at the front whose numbers can no longer change (later packets have larger dts and pts ≥ dts, so these are the frames
+  whose pts is earlier than the dts of the latest packets). The window opens and starts playing as soon as the first partial
+  index (the first 512 packets) is ready, and frame numbers and navigation are exact within that range. Trying to go somewhere
+  not yet indexed (the end, the seek bar, a distant frame number or time, a next keyframe or subtitle beyond it) only shows a
+  small notice above the controller (`Indexing frames… 42%`) and does not move. When playback or step by drawing catches up with
+  indexing, it waits at the last indexed frame and then continues. When the scan finishes, the final index is checked against
+  the front of the partial index; if they differ (a damaged file whose timestamps go backward), the cache is cleared and the
+  view moves to the final number of the same picture. The scan itself reads the file in order (3.3 GB from the page cache in
+  0.33 s), so splitting it across threads would not make it faster.
+- **Decoding uses FFmpeg's multithreaded software decoders.** Hardware decoders (VideoToolbox and others) are synchronous per
+  frame, decoded a GOP 5–7× slower (which directly delays random jumps), and in testing sometimes **returned another frame's
+  picture** after a seek in open-GOP H.264, so they are not used.
+- Decoded frames are cached in their original YUV format (NV12/P010/NV16/P210/NV24/P410, no bit loss) and converted to RGB
+  in a shader using only the stream's matrix and range (no color management: values stay predictable for analysis). The
+  picture, subtitles and frame number change in the same screen update.
+- Exact keyframe seeking: containers differ in what they seek by (dts/pts), so an FFmpeg seek can land in the wrong place.
+  TPlayer skips packets until the target keyframe packet (checked by pts) arrives, and if it has gone past, seeks again from
+  further back.
 
-### 화면 출력
+### Display
 
-- OpenGL 텍스처에 디코더 출력(YUV)을 그대로 올리고 셰이더에서 RGB로 바꿉니다(macOS Core Profile 3.2,
-  Windows/Linux OpenGL 2.1 이상). OpenGL을 쓸 수 없으면(원격 데스크톱, 오래된 드라이버, `TPLAYER_SOFTWARE=1`)
-  소프트웨어 렌더러로 바뀝니다. 사용 중인 렌더러는 사이드바 CACHE ▸ Decoder에 나옵니다.
-- 컨트롤러·OSD 같은 오버레이는 wxGraphicsContext로 그려 영상 위에 합성합니다(플랫폼과 무관하게 같은 모양).
+- The decoder output (YUV) is uploaded as is to OpenGL textures and converted to RGB in a shader (macOS Core Profile 3.2,
+  Windows/Linux OpenGL 2.1 or later). When OpenGL is not available (remote desktop, old drivers, `TPLAYER_SOFTWARE=1`),
+  TPlayer switches to a software renderer. The renderer in use is shown in the sidebar under CACHE ▸ Decoder.
+- Overlays such as the controller and OSD are drawn with wxGraphicsContext and composited over the video (they look the same
+  on every platform).
 
-### 멀티플랫폼 구조
+### Cross-platform structure
 
-코드는 하나입니다: **wxWidgets** C++ 앱 + UI 없는 C++ 코어 + FFmpeg C 레이어. 메뉴·창·대화상자는 각 OS의 기본
-컨트롤(macOS Cocoa, Windows Win32, Linux GTK 3)이고, 소리는 miniaudio(Windows WASAPI, macOS Core Audio,
-Linux PulseAudio/ALSA)로 냅니다.
+There is one codebase: a **wxWidgets** C++ app + a C++ core with no UI + an FFmpeg C layer. Menus, windows and dialogs are each
+OS's native controls (Cocoa on macOS, Win32 on Windows, GTK 3 on Linux), and sound goes through miniaudio (WASAPI on Windows,
+Core Audio on macOS, PulseAudio/ALSA on Linux).
 
-플랫폼별 코드는 다음뿐이며, 같은 영상에서 **모든 프레임의 그림이 플랫폼과 무관하게 동일**합니다(검증 도구의 digest로 비교).
+The platform-specific code is only the following, and for a given video **every frame shows the same picture on every platform**
+(compared with the verification tool's digest).
 
-- OS API 호출(`src/app/Platform*.{mm,cpp}`): 타이틀바, 창 비율·크기 애니메이션, 클립보드, 최근 문서,
-  Finder 서비스 / 탐색기 메뉴, 메모리 압박, 화면에 그린 컨트롤의 접근성 등
-- 오디오 출력 지연
-- 코어의 메모리 크기·스레드 우선순위·문자 인코딩 변환·ffmpeg 실행·하드웨어 인코더 이름·(macOS) 영상 형식 판별
+- OS API calls (`src/app/Platform*.{mm,cpp}`): title bar, window aspect ratio and resize animation, clipboard, recent documents,
+  Finder service / Explorer menu, memory pressure, accessibility of the controls drawn on screen, and so on
+- Audio output latency
+- In the core: memory size, thread priority, character encoding conversion, running ffmpeg, hardware encoder names, and
+  (macOS) video format detection
 
-단일 실행은 Windows/Linux에서 wxSingleInstanceChecker + wxWidgets IPC, macOS에서 Launch Services로 처리합니다.
+Single instance is handled with wxSingleInstanceChecker + wxWidgets IPC on Windows and Linux, and with Launch Services on macOS.
 
-## 검증 도구
+## Verification tool
 
-`tplayer-verify`는 엔진이 돌려주는 프레임이 정확한지, 얼마나 빠른지를 실제 파일로 확인합니다.
+`tplayer-verify` checks on real files whether the frames the engine returns are correct, and how fast it returns them.
 
 ```bash
-./scripts/make-test-videos.sh          # testdata/ 에 테스트 영상 10종 생성 (프레임 번호 바코드 포함)
-build/tplayer-verify [--quick] [--budget-mb N] [--naive 횟수] [--hw] 파일...   # 프레임 정확도·지연
-scripts/make-test-subtitles.py testdata/subs testdata/h264_b3_g250.mp4 testdata/vp9_720p.webm   # Pillow 필요
-build/tplayer-verify --subs testdata/subs/movie.mp4 [자막파일...] [--png 출력폴더] [--size WxH] [--bench]
-build/tplayer-verify --audio [--seconds N] 파일...   # 오디오 디코더 ↔ ffmpeg 샘플 비교, 탐색 정확도·시간
-build/tplayer-verify --audio-deep 파일         # 긴 파일 깊은 위치 탐색
-build/tplayer-verify --changes 영상 [시작] [개수] [dump]   # 같은 그림 판정(그림 단위 이동) 보정용 차이값
-build/tplayer-verify --encode --out 출력폴더 [--presets h264,hevc,...] [--robustness] 영상...
+./scripts/make-test-videos.sh          # make 10 test videos in testdata/ (with frame-number barcodes)
+build/tplayer-verify [--quick] [--budget-mb N] [--naive COUNT] [--hw] FILE...   # frame accuracy and latency
+scripts/make-test-subtitles.py testdata/subs testdata/h264_b3_g250.mp4 testdata/vp9_720p.webm   # needs Pillow
+build/tplayer-verify --subs testdata/subs/movie.mp4 [SUBTITLE_FILE...] [--png OUT_DIR] [--size WxH] [--bench]
+build/tplayer-verify --audio [--seconds N] FILE...   # audio decoder vs ffmpeg sample comparison, seek accuracy and time
+build/tplayer-verify --audio-deep FILE         # deep seeks in long files
+build/tplayer-verify --changes VIDEO [START] [COUNT] [dump]   # difference values for tuning same-drawing detection (step by drawing)
+build/tplayer-verify --encode --out OUT_DIR [--presets h264,hevc,...] [--robustness] VIDEO...
 ```
 
-| 모드 | 확인하는 것 |
+| Mode | What it checks |
 |---|---|
-| 기본 | 파일 전체를 순차 디코드한 결과를 기준으로, 엔진이 (끝에서부터 한 프레임씩 뒤로 / 30Hz 키 반복 / 랜덤 점프 / 앞으로) 돌려주는 모든 프레임의 픽셀 해시를 비교합니다. 테스트 패턴의 바코드(좌상단 16개 블록 = 프레임 번호)가 있으면 프레임 번호와 그림이 일치하는지도 확인하고, 모든 프레임 해시의 **digest**를 출력합니다(플랫폼 간 비교용). 또 **부분 인덱스**를 검사합니다: 패킷 몇 개를 읽은 시점이든 그 뒤의 패킷이 확정 경계보다 앞에 오지 않는지(`frontier violations`), 40개 시점의 부분 인덱스가 최종 인덱스의 앞부분과 같은지(`prefix mismatches`), 부분 인덱스 끝까지 재생하다 인덱스가 커질 때 엔진이 맞는 그림을 주는지(`growing index`). |
-| `--naive` | 일반 플레이어 방식(매번 키프레임 seek → 디코드)의 한 프레임 뒤로 시간을 같이 잽니다. |
-| `--hw` | 하드웨어 디코더(VideoToolbox 등)로 같은 검사를 합니다(앱은 쓰지 않음, [동작 방식](#동작-방식) 참고). |
-| `--encode` | 앱과 같은 인코딩 코드로 프리셋(H.264 SW/HW/all-intra 720p, HEVC SW/HW, AV1, ProRes, PNG)을 돌려 **프레임 수, 프레임별 타임스탬프(오차 ≤1ms), 바코드로 본 프레임 동일성**, all-intra 프리셋의 키프레임 수, PNG 파일 이름을 원본과 비교합니다. `--robustness`는 같은 이름 두 번(→ `(2)`), 중단 시 정리, 오류 메시지, 오디오 복사를 확인합니다. |
-| `--subs` | 각 자막 트랙을 디코드해 큐마다 표시되는 프레임 범위를 출력합니다(바로 앞 프레임에 같은 큐가 보이면 실패). `--png`는 큐 시작 프레임의 렌더 결과, `--bench`는 전 프레임 렌더 시간을 측정합니다. |
+| default | Using a sequential decode of the whole file as the reference, compares the pixel hash of every frame the engine returns (stepping back one frame at a time from the end / 30 Hz key repeat / random jumps / forward). If the test pattern's barcode is present (16 blocks at the top left = frame number), it also checks that frame number and picture match, and prints a **digest** of all frame hashes (for comparing platforms). It also checks the **partial index**: that no later packet lands before the finalized boundary, at whatever packet count (`frontier violations`); that the partial indexes at 40 points match the front of the final index (`prefix mismatches`); and that the engine returns the right picture when playback reaches the end of a partial index as it grows (`growing index`). |
+| `--naive` | Also times stepping back one frame the way ordinary players do it (keyframe seek → decode every time). |
+| `--hw` | Runs the same checks with a hardware decoder (VideoToolbox and others; the app does not use one, see [How it works](#how-it-works)). |
+| `--encode` | Runs the presets (H.264 SW/HW/all-intra 720p, HEVC SW/HW, AV1, ProRes, PNG) with the same encoding code as the app and compares against the source: **frame count, per-frame timestamps (error ≤ 1 ms), frame identity by barcode**, the keyframe count of the all-intra preset, and PNG file names. `--robustness` checks encoding the same name twice (→ `(2)`), cleanup on cancel, error messages and audio copy. |
+| `--subs` | Decodes each subtitle track and prints the range of frames each cue is shown on (fails if the same cue is visible on the frame just before). `--png` renders the cue's first frame, `--bench` measures render time over every frame. |
 
-### 측정 결과
+### Measurements
 
-Apple M4, `--budget-mb 2048 --naive 60`, 소프트웨어 디코딩. 모든 파일 wrong pixels 0 / missing 0.
+Apple M4, `--budget-mb 2048 --naive 60`, software decoding. Every file: wrong pixels 0 / missing 0.
 
-| 파일 | GOP | 일반 방식 1프레임 뒤로 | ← 30Hz 연속 시 즉시 표시 | 최악 대기 |
+| File | GOP | Ordinary player, 1 frame back | Shown instantly when holding ← at 30 Hz | Worst wait |
 |---|---|---|---|---|
 | H.264 1080p60 | 250 | 65 ms | 300/301 | 89 ms |
 | H.264 1080p open-GOP | 600 | 222 ms | 300/301 | 125 ms |
@@ -404,71 +425,74 @@ Apple M4, `--budget-mb 2048 --naive 60`, 소프트웨어 디코딩. 모든 파�
 | VP9 720p | 150 | 48 ms | 300/301 | 30 ms |
 | ProRes 422 HQ (all-intra) | 1 | 4 ms | 56/61 | 8 ms |
 
-“일반 방식”은 `[naive]` 평균, 나머지 두 칸은 `[B]`(파일 중간에서 30Hz로 뒤로, 캐시 비운 상태)의 결과입니다.
-“최악 대기”는 새 GOP에 처음 들어갈 때 한 번 발생하며, 이후 그 GOP 안에서는 앞/뒤 모두 즉시입니다.
+"Ordinary player" is the `[naive]` average; the other two columns are from `[B]` (stepping back at 30 Hz from the middle of the
+file, with an empty cache). The "worst wait" happens once, on first entering a new GOP; after that, everything in that GOP is
+instant in both directions.
 
-### 앱 자동 조작
+### App scripting
 
-`TPlayer --test --script 명령.txt 영상` (설정 저장소 분리, 소리 0, 창을 앞으로 가져오지 않음). 스크립트는 첫 부분
-인덱스가 나오면(인덱싱 중) 시작합니다. `TPLAYER_TEST_INDEX_DELAY_MS=N`을 주면 스캔이 512패킷마다 N ms 쉬어 인덱싱 중의
-동작을 볼 수 있습니다(`--test`일 때만).
+`TPlayer --test --script commands.txt video` (separate settings store, volume 0, the window is not brought to the front). The
+script starts as soon as the first partial index is ready (while indexing). With `TPLAYER_TEST_INDEX_DELAY_MS=N`, the scan pauses
+N ms every 512 packets so you can watch behavior during indexing (only with `--test`).
 
-| 명령 | 동작 |
+| Command | Action |
 |---|---|
-| `wait 초` | 기다리기 |
-| `indexed` | 파일 전체의 인덱싱이 끝날 때까지 기다리기 |
-| `key 키 [횟수]`, `type 글자`, `action 메뉴 항목` | 키 입력, 프레임 이동 입력란에 글자 입력, 메뉴 실행 |
-| `drop 파일`, `resize W H`, `controls`, `raise` | 파일 끌어다 놓기, 창 크기, 컨트롤러 항상 표시, 창 앞으로 |
-| `shot 파일.png`, `windowshot 파일.png [창 제목]` | 영상 영역 캡처, 창 전체 캡처(macOS) |
-| `show welcome\|settings\|encoder 파일\|encode 출력폴더` | 다른 창 열기 |
-| `sidebar 파일`, `shortcuts 파일`, `state 파일` | 사이드바 내용, 단축키 도움말, 플레이어 상태 저장 |
-| `quit` | 종료 |
+| `wait SECONDS` | Wait |
+| `indexed` | Wait until the whole file is indexed |
+| `key KEY [COUNT]`, `type TEXT`, `action MENU ITEM` | Press a key, type text into the jump-to-frame field, run a menu command |
+| `drop FILE`, `resize W H`, `controls`, `raise` | Drop a file, set the window size, always show the controller, bring the window to the front |
+| `shot FILE.png`, `windowshot FILE.png [WINDOW TITLE]` | Capture the video area, capture a whole window (macOS) |
+| `show welcome\|settings\|encoder FILE\|encode OUT_DIR` | Open another window |
+| `sidebar FILE`, `shortcuts FILE`, `state FILE` | Save the sidebar contents, the shortcuts help, the player state |
+| `quit` | Quit |
 
-## 저장소 구성
+## Repository layout
 
-| 경로 | 내용 |
+| Path | Contents |
 |---|---|
-| `src/vdecoder/` | C: 패킷 스캔(자막 패킷도 같은 패스에서 수집), 정확한 키프레임 seek, 디코드 → VDImage. `audio.c`: 오디오 디코드 → 스테레오 float, 샘플 정확 탐색. `subtitles.c`: 자막 디코드(FFmpeg) + 렌더(libass / 비트맵 스케일) |
-| `src/core/` | C++ (UI 없음): MediaIndex·FrameMapper, DecodeEngine·FrameCache, Frame(FrameSignature, PixelProbe), FrameExport(RGB 변환: PNG·클립보드·소프트웨어 렌더러), VideoSource, Subtitles(인코딩 감지, 자동 로드), AudioDecoder, BatchEncoder(옵션 → ffmpeg 인자, 입력 스캔, 실행·진행률·스테이징), Subprocess(ffmpeg 실행), Util(UTF-8 경로·문자 인코딩 변환·플랫폼 정보) |
-| `src/app/` | wxWidgets 앱 (아래 표) |
-| `src/verify/` | `tplayer-verify` (정확도·지연·인코딩·오디오·자막·그림 변화 검사) |
-| `CMakeLists.txt`, `cmake/` | 빌드 (core 라이브러리, tplayer-verify, TPlayer 앱: `cmake/app.cmake`), Windows 툴체인 |
-| `resources/` | 아이콘(PNG, ICO, macOS icns), Windows .rc, macOS Info.plist |
+| `src/vdecoder/` | C: packet scan (subtitle packets are collected in the same pass), exact keyframe seek, decode → VDImage. `audio.c`: audio decode → stereo float, sample-accurate seek. `subtitles.c`: subtitle decoding (FFmpeg) + rendering (libass / bitmap scaling) |
+| `src/core/` | C++ (no UI): MediaIndex and FrameMapper, DecodeEngine and FrameCache, Frame (FrameSignature, PixelProbe), FrameExport (RGB conversion: PNG, clipboard, software renderer), VideoSource, Subtitles (encoding detection, auto-loading), AudioDecoder, BatchEncoder (options → ffmpeg arguments, input scan, running, progress, staging), Subprocess (running ffmpeg), Util (UTF-8 paths, character encoding conversion, platform info) |
+| `src/app/` | The wxWidgets app (table below) |
+| `src/verify/` | `tplayer-verify` (accuracy, latency, encoding, audio, subtitle and picture-change checks) |
+| `CMakeLists.txt`, `cmake/` | Build (core library, tplayer-verify, TPlayer app: `cmake/app.cmake`), Windows toolchain |
+| `resources/` | Icons (PNG, ICO, macOS icns), Windows .rc, macOS Info.plist |
 | `third_party/` | miniaudio.h (public domain / MIT-0) |
-| `docker/` | Linux 빌드·테스트, Windows 크로스 빌드 이미지 |
-| `.github/workflows/` | CI: macOS·Windows 패키지 빌드와 검사, 태그를 push하면 릴리스 |
-| `packaging/linux/` | AppImage의 데스크톱 파일 |
-| `scripts/` | `build-mac.sh`, `build-windows.sh`, `build-ffmpeg-windows.sh`(Windows용 FFmpeg), `build-appimage.sh`, `third-party.py`(THIRD-PARTY.txt), `linked-libs.py`(Windows 링커 맵 → THIRD-PARTY), `ci-verify.sh`(CI 검사), `test-linux.sh`, `msys2-fetch.py`, `make-test-videos.sh`, `make-test-subtitles.py`, `make-icon.swift`(아이콘을 코드로 그림), `make-icon-assets.sh` |
-| `docs/` | README에 쓰는 스크린샷 |
+| `docker/` | Images for the Linux build and tests and the Windows cross build |
+| `.github/workflows/` | CI: builds and checks the packages, and makes a release when a tag is pushed |
+| `packaging/linux/` | The AppImage's desktop file |
+| `scripts/` | `build-mac.sh`, `build-windows.sh`, `build-ffmpeg-windows.sh` (FFmpeg for Windows), `build-appimage.sh`, `third-party.py` (THIRD-PARTY.txt), `linked-libs.py` (Windows linker map → THIRD-PARTY), `ci-verify.sh` (CI checks), `test-linux.sh`, `msys2-fetch.py`, `make-test-videos.sh`, `make-test-subtitles.py`, `make-icon.swift` (draws the icon in code), `make-icon-assets.sh` |
+| `docs/` | The screenshot used in this README |
 
 `src/app/`:
 
-| 파일 | 역할 |
+| File | Role |
 |---|---|
-| `App` | 시작·인자·단일 실행, 웰컴/설정/인코딩 창 관리, 최근 파일, 종료 확인 |
-| `Commands` | 명령 표 하나 → 메뉴 바, 키 처리, 도움말 (플랫폼별 키 표기) |
-| `PlayerFrame` | 플레이어 창: 재생 클럭, 이동·탐색, 오디오·자막 동기, 컨트롤러 조작, 스크립트 |
-| `VideoCanvas` | OpenGL / 소프트웨어 렌더러, 확대·이동, 마우스·휠·핀치 |
-| `Overlays` | 컨트롤러(시크바 포함), OSD, 프레임 이동 입력란, 안내 상자 (wxGraphicsContext) |
-| `Sidebar` | 프레임 정보 사이드바 |
-| `AppWindows` | 웰컴 창, 설정, 단축키 도움말, 정보 |
-| `EncodeWindow` | 일괄 인코딩 창 |
-| `AudioPlayer` | miniaudio + atempo, 영상 시계 동기 (`AudioLatency`: 출력 지연) |
-| `Settings` | 설정 저장(wxConfig) |
-| `Theme`, `WxText`, `Background` | 색·글꼴, UTF-8 ↔ wxString·표시 형식, 백그라운드 작업 |
-| `Platform*.mm/cpp` | macOS(Cocoa) / Windows / GTK 전용 기능(접근성 포함) |
+| `App` | Startup, arguments, single instance, managing the welcome/settings/encode windows, recent files, quit confirmation |
+| `Commands` | One command table → menu bar, key handling, help (per-platform key notation) |
+| `PlayerFrame` | The player window: playback clock, stepping and seeking, audio and subtitle sync, controller handling, scripts |
+| `VideoCanvas` | OpenGL / software renderer, zoom and pan, mouse, wheel and pinch |
+| `Overlays` | Controller (with the seek bar), OSD, jump-to-frame field, notice box (wxGraphicsContext) |
+| `Sidebar` | The frame info sidebar |
+| `AppWindows` | Welcome window, Settings, shortcuts help, About |
+| `EncodeWindow` | The batch encoding window |
+| `AudioPlayer` | miniaudio + atempo, sync to the video clock (`AudioLatency`: output latency) |
+| `Settings` | Saving settings (wxConfig) |
+| `Theme`, `WxText`, `Background` | Colors and fonts, UTF-8 ↔ wxString and display formats, background tasks |
+| `Platform*.mm/cpp` | Features specific to macOS (Cocoa) / Windows / GTK (including accessibility) |
 
-## 한계와 다음 단계
+## Limitations and next steps
 
-- 처음 열 때 파일 전체를 한 번 읽어 인덱스를 만듭니다(SSD에서 GB당 수백 ms). 그동안에도 재생·이동은 되지만
-  마지막 프레임·시크바·아직 읽지 않은 위치로는 인덱싱이 끝난 뒤에 갈 수 있고, 파일에 든 자막도 그때 나타납니다.
-- HDR(PQ/HLG)은 톤매핑 없이 표시합니다.
-- Linux는 x86_64 AppImage만 배포합니다(Flatpak, arm64 없음). Linux 데스크톱에서 직접 써 본 검증은 CI의 Xvfb 실행뿐입니다.
-- 플레이리스트 없음, 두 번째 자막 동시 표시 없음, 자막 온라인 검색 없음.
-- 아이디어: 두 영상 A/B 비교(동기 스텝), 프레임 차이(diff) 보기, 픽셀 격자 오버레이, 구간 마커/메모.
+- The first time a file opens, it is read once in full to build the index (a few hundred ms per GB on an SSD). Playback and
+  stepping work in the meantime, but the last frame, the seek bar and positions not yet read are reachable only once indexing
+  finishes, and subtitles inside the file appear only then.
+- HDR (PQ/HLG) is shown without tone mapping.
+- On Linux only an x86_64 AppImage is released (no Flatpak, no arm64). The only check on a Linux desktop so far is CI's Xvfb run.
+- No playlists, no second subtitle shown at the same time, no online subtitle search.
+- Ideas: A/B comparison of two videos (synchronized stepping), frame difference view, pixel grid overlay, range markers and notes.
 
-## 라이선스
+## License
 
-[GNU General Public License v3.0](LICENSE). 배포판에는 GPL로 빌드한 FFmpeg(x264·x265 포함)와 wxWidgets(wxWindows Library Licence),
-libass(ISC) 등이 함께 들어갑니다. 각각의 버전·라이선스와 그 버전의 소스 위치는 패키지마다 `THIRD-PARTY.txt`에
-적혀 있습니다(`scripts/third-party.py`가 Homebrew·MSYS2·dpkg 정보로 만듦). `third_party/miniaudio.h`는 퍼블릭 도메인(또는 MIT-0)입니다.
+[GNU General Public License v3.0](LICENSE). Release builds include FFmpeg built under the GPL (with x264 and x265),
+wxWidgets (wxWindows Library Licence), libass (ISC) and others. The version, license and source location of each are listed in
+every package's `THIRD-PARTY.txt` (generated by `scripts/third-party.py` from Homebrew, MSYS2 and dpkg data).
+`third_party/miniaudio.h` is public domain (or MIT-0).
