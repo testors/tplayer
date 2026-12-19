@@ -88,9 +88,10 @@ public:
     bool muted = false, audioAvailable = false;
     wxString leftLabel, rightLabel;
     int frameCount = 0, position = 0;
-    /// 0...1 while the file is still being indexed: the seek bar shows that progress (there is no whole
-    /// file to map positions to yet); -1 once indexed.
-    double indexProgress = -1;
+    /// While the file is still being indexed: the share (0...1) of the seek bar that the `frameCount`
+    /// frames indexed so far take. The bar stands for the whole file, and the rest of it is not
+    /// reachable yet. -1 once indexed.
+    double indexedShare = -1;
     std::vector<std::pair<int, int>> cachedRanges;
     std::vector<int> keyframes;
 
@@ -103,6 +104,7 @@ public:
     RectD partRect(Part p) const; // canvas DIP
     /// Seek bar track in canvas DIP.
     RectD seekTrack() const;
+    /// `frameCount` for a place in the part of the bar that is not indexed yet.
     int frameAtX(double x) const;
     double xForFrame(int frame) const;
     double volumeAt(double x) const;
@@ -114,6 +116,8 @@ protected:
 private:
     static constexpr double kMinSpeedWidth = 54;
     RectD localRect(Part p) const;
+    /// Share of the seek track the frames take: all of it, unless the file is still being indexed.
+    double seekShare() const { return indexedShare >= 0 ? std::min(indexedShare, 1.0) : 1; }
     /// Right edge of the speed button, and the room between it and the transport buttons (local DIP).
     double speedRight() const;
     double speedRoom() const;

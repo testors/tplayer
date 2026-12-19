@@ -30,6 +30,9 @@ struct StreamInfo {
     int64_t bitRate = 0;
     int64_t fileSize = 0;
     int64_t headerFrameCount = 0;
+    /// Length in seconds as the file's header tells it (0 if it does not): the video stream's, or the
+    /// container's. Only a hint, for before the index is complete.
+    double headerDuration = 0;
     /// Container start time in seconds: time zero of external subtitle files.
     std::optional<double> containerStartTime;
 };

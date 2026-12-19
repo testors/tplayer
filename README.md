@@ -172,7 +172,7 @@ file manager go to the running TPlayer.
 |---|---|
 | **Video** | Fills the whole window. Drop a file on the window to open it. |
 | **Bottom controller** | Mute and volume · previous keyframe · previous frame · play · next frame · next keyframe · speed · sidebar · full screen, with `current frame ─ seek bar ─ total frames` on the row below. Drag its background to move it (the position is remembered). Click the left number to switch between frame number and time, and the right one to switch between total and remaining. In a narrow window the less important buttons hide first. It disappears when the mouse stops (1.5 s by default, changeable in Settings) and does not appear while you step frames with the keyboard. |
-| **Seek bar** | Teal = already decoded and instantly viewable; ticks below = keyframes. Hovering shows the frame number or time at that point. While a newly opened file is being indexed, it shows indexing progress (`…` in place of the total frames on the right). |
+| **Seek bar** | Teal = already decoded and instantly viewable; ticks below = keyframes. Hovering shows the frame number or time at that point. While a newly opened file is being indexed, the bar still stands for the whole file: the brighter part is indexed and can be clicked and dragged as usual, the rest only says `Indexing frames… 42%` (`…` in place of the total frames on the right). |
 | **Top-left OSD** | Briefly shows `current frame / total frames`, time, picture type (I/P/B, KEY) and a position bar each time you move. Press `I` to keep it on screen. |
 | **Right sidebar** | Opens and closes attached to the side of the video. Frame number entry and jump, time, **Picture** (whether it is the same drawing as the previous frame, and which repeat it is), pts, frame interval, packet size and position, the **pixel coordinates and raw decoder output values** under the mouse (Y/Cb/Cr, 8/10-bit), zoom, the subtitle cue and the range of frames it is shown on, cache state, file and stream info. |
 | **Welcome window** | Launching without a file shows an Open button and the list of recent files. |
@@ -348,7 +348,7 @@ Open file ─▶ scan all packets (no decoding, in the background) ─▶ MediaI
   frames at the front whose numbers can no longer change (later packets have larger dts and pts ≥ dts, so these are the frames
   whose pts is earlier than the dts of the latest packets). The window opens and starts playing as soon as the first partial
   index (the first 512 packets) is ready, and frame numbers and navigation are exact within that range. Trying to go somewhere
-  not yet indexed (the end, the seek bar, a distant frame number or time, a next keyframe or subtitle beyond it) only shows a
+  not yet indexed (the end, the part of the seek bar past the indexed frames, a distant frame number or time, a next keyframe or subtitle beyond it) only shows a
   small notice above the controller (`Indexing frames… 42%`) and does not move. When playback or step by drawing catches up with
   indexing, it waits at the last indexed frame and then continues. When the scan finishes, the final index is checked against
   the front of the partial index; if they differ (a damaged file whose timestamps go backward), the cache is cleared and the

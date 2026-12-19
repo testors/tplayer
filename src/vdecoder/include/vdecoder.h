@@ -41,6 +41,7 @@ typedef struct {
     char pix_fmt[48];            // source pixel format
     char color_desc[96];         // e.g. "bt709/tv"
     int64_t format_start_us;     // container start time in microseconds (VD_NOPTS if unknown)
+    int64_t format_duration_us;  // container duration in microseconds (VD_NOPTS if unknown)
     int hw_requested;            // hardware decoding was requested (vd_open_ex)
 } VDStreamInfo;
 

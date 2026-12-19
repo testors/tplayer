@@ -530,14 +530,16 @@ void PlayerFrame::setPointerShape(wxStockCursor shape) {
     canvas_->widget()->SetCursor(shape == wxCURSOR_NONE ? wxNullCursor : wxCursor(shape));
 }
 
-void PlayerFrame::setOscHover(OscOverlay::Part p, int seekFrame) {
+void PlayerFrame::setOscHover(OscOverlay::Part p, double x) {
+    const int seekFrame = p == OscOverlay::Part::SeekBar ? osc_.frameAtX(x) : -1;
+    seekHoverX_ = x;
     if (osc_.hover != p || osc_.seekHover != seekFrame) {
         osc_.hover = p;
         osc_.seekHover = seekFrame;
         osc_.setNeedsRender();
         canvas_->refresh();
     }
-    updateSeekTip(p == OscOverlay::Part::SeekBar ? seekFrame : -1);
+    updateSeekTip(seekFrame);
     // The time / frame labels are clickable: a pointing hand over them.
     if (!jumpOpen_)
         setPointerShape(p == OscOverlay::Part::LeftLabel || p == OscOverlay::Part::RightLabel ? wxCURSOR_HAND
@@ -603,16 +605,15 @@ bool PlayerFrame::overlayMouse(wxMouseEvent &e, double x, double y) {
         if (jump_.rect.contains(x, y)) return true;
     }
     if (t == wxEVT_LEAVE_WINDOW) {
-        if (oscPressed_ == Part::None) setOscHover(Part::None, -1);
+        if (oscPressed_ == Part::None) setOscHover(Part::None);
         return false;
     }
     // A press on the controller is followed until the button goes up.
     if (oscPressed_ != Part::None) {
         if (t == wxEVT_MOTION) {
             if (oscPressed_ == Part::SeekBar) {
-                int f = osc_.frameAtX(x);
-                setOscHover(Part::SeekBar, f);
-                scrub(f, false);
+                setOscHover(Part::SeekBar, x);
+                scrub(osc_.frameAtX(x), false);
             } else if (oscPressed_ == Part::Volume) {
                 setVolume(osc_.volumeAt(x), true);
             } else if (oscDragging_) {
@@ -654,19 +655,17 @@ bool PlayerFrame::overlayMouse(wxMouseEvent &e, double x, double y) {
     if (!active) return false;
     const Part part = osc_.hitTest(x, y);
     if (t == wxEVT_MOTION) {
-        setOscHover(part, part == Part::SeekBar ? osc_.frameAtX(x) : -1);
+        setOscHover(part, x);
         return part != Part::None;
     }
     if (down) {
         if (part == Part::None) return false;
         oscPressed_ = part;
         switch (part) {
-        case Part::SeekBar: {
-            int f = osc_.frameAtX(x);
-            setOscHover(Part::SeekBar, f);
-            scrub(f, false);
+        case Part::SeekBar:
+            setOscHover(Part::SeekBar, x);
+            scrub(osc_.frameAtX(x), false);
             break;
-        }
         case Part::Volume:
             // Disabled without audio: no drag either.
             if (osc_.audioAvailable) setVolume(osc_.volumeAt(x), true);
@@ -815,14 +814,17 @@ void PlayerFrame::showSpeedMenu() {
 }
 
 void PlayerFrame::scrub(int f, bool done) {
-    // The seek bar maps to the whole file, which is not indexed yet (its tip says so).
-    if (indexing_) return;
-    // IINA: clicking / dragging the seek bar while playing keeps playing from the new position.
-    if (playing_) {
-        scrubResumeRate_ = rate_;
-        pause();
+    const MediaIndex *idx = index();
+    // While indexing, the seek bar stands for the whole file: nothing happens in the part of it that
+    // is not indexed yet (its tip says so).
+    if (idx && f < idx->count()) {
+        // IINA: clicking / dragging the seek bar while playing keeps playing from the new position.
+        if (playing_) {
+            scrubResumeRate_ = rate_;
+            pause();
+        }
+        go(f, f >= focus_ ? 1 : -1, true);
     }
-    go(f, f >= focus_ ? 1 : -1, true);
     if (done && scrubResumeRate_) {
         double r = *scrubResumeRate_;
         scrubResumeRate_.reset();
@@ -936,8 +938,13 @@ void PlayerFrame::updateSeekTip(int f) {
         }
         return;
     }
-    seekTip_.text = indexing_ ? indexingText() : wxString::Format("%d   %s", f + base(), formatTime(idx->time(f)));
-    seekTip_.place(osc_.xForFrame(f), osc_.rect.y, canvas_->sizeDIP().x);
+    if (f >= idx->count()) { // the part of the seek bar that is not indexed yet
+        seekTip_.text = indexingText();
+        seekTip_.place(seekHoverX_, osc_.rect.y, canvas_->sizeDIP().x);
+    } else {
+        seekTip_.text = wxString::Format("%d   %s", f + base(), formatTime(idx->time(f)));
+        seekTip_.place(osc_.xForFrame(f), osc_.rect.y, canvas_->sizeDIP().x);
+    }
     seekTip_.setOpacity(1);
     canvas_->refresh();
 }
@@ -974,6 +981,13 @@ void PlayerFrame::startLoading() {
             double lastReport = 0;
             VideoSource::ScanResult result = src->scan(
                 [&](double frac, std::shared_ptr<const MediaIndex> partial) {
+                    // (Before the partial index it came with: the seek bar is laid out from both.)
+                    if (partial || frac - lastReport >= 0.01 || frac >= 1) {
+                        lastReport = frac;
+                        postToUI([alive, self, frac] {
+                            if (alive.lock()) self->indexProgressed(frac);
+                        });
+                    }
                     if (partial && !loaded) {
                         loaded = true;
                         postToUI([alive, self, src, partial, streams, sel, decoder] {
@@ -982,12 +996,6 @@ void PlayerFrame::startLoading() {
                     } else if (partial) {
                         postToUI([alive, self, partial] {
                             if (alive.lock()) self->indexGrew(partial);
-                        });
-                    }
-                    if (frac - lastReport >= 0.01 || frac >= 1) {
-                        lastReport = frac;
-                        postToUI([alive, self, frac] {
-                            if (alive.lock()) self->indexProgressed(frac);
                         });
                     }
                     if (slowMs > 0 && frac < 1) std::this_thread::sleep_for(std::chrono::milliseconds(slowMs));
@@ -1024,8 +1032,6 @@ void PlayerFrame::indexProgressed(double frac) {
         return;
     }
     if (!indexing_) return;
-    osc_.indexProgress = frac;
-    osc_.setNeedsRender();
     if (notice_.opacity() > 0) {
         notice_.text = indexingText();
         notice_.place(osc_.rect.x + osc_.rect.w / 2, osc_.rect.y, canvas_->sizeDIP().x);
@@ -1039,6 +1045,11 @@ void PlayerFrame::indexGrew(std::shared_ptr<const MediaIndex> idx) {
     source_->index = idx;
     engine_->setIndex(idx);
     osc_.frameCount = idx->count();
+    osc_.indexedShare = indexedShare();
+    osc_.setNeedsRender();
+    // The seek bar was laid out again: what is under the pointer now.
+    if (osc_.hover == OscOverlay::Part::SeekBar) setOscHover(OscOverlay::Part::SeekBar, seekHoverX_);
+    canvas_->refresh();
     if (changeSearch_) continueChangeSearch(); // it waits at the end of the indexed part
     if (sidebarVisible_) fillFileInfo();
 }
@@ -1070,13 +1081,13 @@ void PlayerFrame::indexDone(VideoSource::ScanResult r) {
     }
     osc_.frameCount = r.index->count();
     osc_.keyframes = r.index->keyframes;
-    osc_.indexProgress = -1;
+    osc_.indexedShare = -1;
     osc_.setNeedsRender();
     if (notice_.opacity() > 0) {
         noticeTimer_.Stop();
         notice_.fadeTo(0, 0.2);
     }
-    if (seekTip_.opacity() > 0 && osc_.hover == OscOverlay::Part::SeekBar) updateSeekTip(osc_.seekHover);
+    if (osc_.hover == OscOverlay::Part::SeekBar) setOscHover(OscOverlay::Part::SeekBar, seekHoverX_);
     fillFileInfo();
     if (displayed_) updateFrameInfo(*displayed_, currentFrame_);
     if (changeSearch_) continueChangeSearch();
@@ -1089,6 +1100,16 @@ void PlayerFrame::indexDone(VideoSource::ScanResult r) {
         else updateSubtitleInfo();
     }
     canvas_->overlaysChanged();
+}
+
+double PlayerFrame::indexedShare() const {
+    const MediaIndex *idx = index();
+    if (!idx || !source_) return 0;
+    const double indexed = idx->totalDuration();
+    double total = source_->info.headerDuration;
+    // A file that does not tell its length: as long as the part read so far, scaled up to the whole file.
+    if (total <= 0) total = indexed / std::max(indexProgress_, 1e-3);
+    return total > 0 ? std::clamp(indexed / total, 0.0, 1.0) : 0;
 }
 
 wxString PlayerFrame::indexingText() const {
@@ -1147,7 +1168,7 @@ void PlayerFrame::didLoad(std::shared_ptr<VideoSource> src, std::shared_ptr<cons
     loadingBox_.setOpacity(0);
     osc_.frameCount = index()->count();
     osc_.keyframes = indexing_ ? std::vector<int>() : index()->keyframes;
-    osc_.indexProgress = indexing_ ? indexProgress_ : -1;
+    osc_.indexedShare = indexing_ ? indexedShare() : -1;
     osc_.speed = speed_;
     osc_.setNeedsRender();
     canvas_->setSampleAspect(source_->info.sampleAspect);
@@ -2351,6 +2372,14 @@ void PlayerFrame::runScript(std::vector<wxString> lines) {
         } else if (cmd == "resize") {
             long w = 0, h = 0;
             if (arg.BeforeFirst(' ').ToLong(&w) && arg.AfterFirst(' ').ToLong(&h)) SetClientSize(FromDIP(wxSize(int(w), int(h))));
+        } else if (cmd == "seekbar") { // seekbar U: a click on the seek bar at U (0...1) of its length
+            double u = 0;
+            arg.ToCDouble(&u);
+            RectD t = osc_.seekTrack();
+            const double x = t.x + t.w * u;
+            setOscHover(OscOverlay::Part::SeekBar, x);
+            scrub(osc_.frameAtX(x), false);
+            scrub(osc_.frameAtX(x), true);
         } else if (cmd == "controls") {
             setControlsVisible(true);
             hideTimer_.Stop();
@@ -2410,6 +2439,7 @@ void PlayerFrame::runScript(std::vector<wxString> lines) {
             s += wxString::Format(" osdtext \"%s\" osdsub \"%s\" subvisible %d", osd_.text, osd_.sub, int(subtitlesVisible_));
             s += wxString::Format(" indexing %d frames %d notice %.2f \"%s\"", int(indexing_), index()->count(),
                                   notice_.opacity(), notice_.text);
+            s += wxString::Format(" indexed %.3f seektip %.2f \"%s\"", osc_.indexedShare, seekTip_.opacity(), seekTip_.text);
             if (jumpOpen_)
                 s += wxString::Format(" jumptext \"%s\" caret %d selection %d-%d focused %d", jump_.text, jump_.caret,
                                       jump_.selectionStart(), jump_.selectionEnd(), int(jump_.focused));

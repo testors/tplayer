@@ -128,7 +128,8 @@ private:
     void showSpeedMenu();
     void setUpAccessibility();
     void scrub(int frame, bool done);
-    void setOscHover(OscOverlay::Part p, int seekFrame);
+    /// `x`: the pointer (canvas DIP), for the seek bar.
+    void setOscHover(OscOverlay::Part p, double x = 0);
 
     // Controls visibility
     void mouseActivity();
@@ -155,6 +156,9 @@ private:
     bool notIndexedYet(double t);
     void showIndexingNotice();
     wxString indexingText() const;
+    /// While indexing: the share (0...1) of the whole file's length that is indexed, by the length the
+    /// file's header tells.
+    double indexedShare() const;
     void sizeWindowToVideo();
     void updateAspectLock();
 
@@ -288,6 +292,7 @@ private:
     // State
     bool indexing_ = false; // the index is partial: the rest of the file is being scanned
     double indexProgress_ = 0;
+    double seekHoverX_ = 0; // pointer over the seek bar (canvas DIP)
     int focus_ = 0;
     std::optional<int> displayed_;
     FramePtr currentFrame_;

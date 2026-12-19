@@ -358,6 +358,7 @@ void vd_get_info(VDDecoder *d, VDStreamInfo *info) {
              par->color_trc != AVCOL_TRC_UNSPECIFIED ? av_color_transfer_name(par->color_trc) : "-",
              par->color_range == AVCOL_RANGE_JPEG ? "full" : "tv");
     info->format_start_us = d->fmt->start_time;
+    info->format_duration_us = d->fmt->duration;
     info->hw_requested = d->hw_requested;
 }
 

@@ -110,6 +110,9 @@ void VideoSource::open(bool allowHardware) {
     info.bitRate = si.bit_rate;
     info.fileSize = si.file_size;
     info.headerFrameCount = si.nb_frames;
+    // (An unknown duration is negative: VD_NOPTS.)
+    if (si.duration > 0 && si.tb_den > 0) info.headerDuration = double(si.duration) * double(si.tb_num) / double(si.tb_den);
+    else if (si.format_duration_us > 0) info.headerDuration = double(si.format_duration_us) / 1e6;
     if (si.format_start_us != kNoPts) info.containerStartTime = double(si.format_start_us) / 1e6;
     decoder = dec;
 }

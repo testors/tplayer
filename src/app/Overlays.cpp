@@ -320,14 +320,15 @@ RectD OscOverlay::seekTrack() const {
 double OscOverlay::xForFrame(int frame) const {
     RectD t = seekTrack();
     if (frameCount <= 1) return t.x;
-    return t.x + t.w * double(frame) / double(frameCount - 1);
+    return t.x + t.w * seekShare() * double(frame) / double(frameCount - 1);
 }
 
 int OscOverlay::frameAtX(double x) const {
-    if (frameCount <= 1) return 0;
     RectD t = seekTrack();
-    double f = (x - t.x) / t.w * double(frameCount - 1);
-    return std::clamp(int(std::lround(f)), 0, frameCount - 1);
+    double share = seekShare(), u = (x - t.x) / t.w;
+    if (share < 1 && u > share) return frameCount; // not indexed that far yet
+    if (frameCount <= 1 || share <= 0) return 0;
+    return std::clamp(int(std::lround(u / share * double(frameCount - 1))), 0, frameCount - 1);
 }
 
 double OscOverlay::volumeAt(double x) const {
@@ -546,12 +547,11 @@ void OscOverlay::paint(wxGraphicsContext *gc, double w, double h) {
     // Seek bar
     RectD sb = localRect(Part::SeekBar);
     RectD t{sb.x + 6, sb.y + sb.h / 2 - 2, sb.w - 12, 4};
-    auto xFor = [&](int f) { return frameCount <= 1 ? t.x : t.x + t.w * double(f) / double(frameCount - 1); };
+    const double share = seekShare();
+    auto xFor = [&](int f) { return frameCount <= 1 ? t.x : t.x + t.w * share * double(f) / double(frameCount - 1); };
     fillRounded(gc, t.x, t.y, t.w, t.h, 2, white(0.2));
-    if (indexProgress >= 0) {
-        fillRounded(gc, t.x, t.y, std::max(t.h, t.w * std::clamp(indexProgress, 0.0, 1.0)), t.h, 2, white(0.32));
-        return;
-    }
+    // Still indexing: the part of the file that can be reached already.
+    if (indexedShare >= 0) fillRounded(gc, t.x, t.y, std::max(t.h, t.w * share), t.h, 2, white(0.32));
     if (frameCount > 0) {
         // Decoded frames (instantly viewable)
         for (auto [a, b] : cachedRanges) {
@@ -563,7 +563,7 @@ void OscOverlay::paint(wxGraphicsContext *gc, double w, double h) {
         // Keyframes (when not too dense to read)
         if (!keyframes.empty() && double(keyframes.size()) < t.w / 4)
             for (int k : keyframes) fillRect(gc, xFor(k) - 0.5, t.bottom() + 2, 1, 3, white(0.55));
-        if (seekHover >= 0) fillRect(gc, xFor(seekHover) - 0.5, t.y - 3, 1, t.h + 6, white(0.7));
+        if (seekHover >= 0 && seekHover < frameCount) fillRect(gc, xFor(seekHover) - 0.5, t.y - 3, 1, t.h + 6, white(0.7));
         // Knob
         gc->SetPen(*wxTRANSPARENT_PEN);
         gc->SetBrush(wxBrush(wxColour(0, 0, 0, 90)));
